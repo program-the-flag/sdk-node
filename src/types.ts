@@ -12,7 +12,7 @@ export type MatchPhase = "lobby" | "running" | "paused";
 /** One team's controller, home territory, jail and flag bases. */
 export interface TeamConfig {
   /** Selects an external bot or the server CPU. The default is external. */
-  controllerType?: "external" | "cpu";
+  controllerType?: "external" | "cpu" | "cpu_advanced";
   /** Identifier of this entry, used in references to it. */
   id: string;
   /** Display name shown to players. */
@@ -30,7 +30,7 @@ export interface TeamConfig {
     /** Vertical extent in field units. */
     height: number;
   };
-  /** Rectangle holding opponents tagged by this team. */
+  /** Rectangle holding opponents jailed by tags or hazards. */
   jail: {
     /** Horizontal world coordinate or vector component, increasing to the right. */
     x: number;
@@ -88,7 +88,7 @@ export interface MatchConfig {
   updateRateHz: number;
   /** Maximum input batches per second per controller, across all its units. */
   maxInputRateHz: number;
-  /** Seconds after a tag before the unit becomes eligible for a jailbreak. */
+  /** Seconds of active play after a tag or hazard before a prisoner can move or be rescued. */
   jailLockSeconds?: number;
   /** Resolved field dimensions in world units. A manually configured field can be up to 10,000 units on each axis. */
   field: {
@@ -151,7 +151,7 @@ export interface MatchConfig {
       maxSpeedMultiplier: number;
       /** Velocity damping coefficient on this surface, per second. */
       linearDamping: number;
-      /** Whether entering this surface triggers the terrain hazard rule. */
+      /** Whether this surface returns carried flags and sends units to an opposing jail, chosen uniformly when there are multiple opponents. */
       hazard: boolean;
     } | null;
   }>;
@@ -176,7 +176,7 @@ export interface MatchConfig {
     flagZoneRadius: number;
     /** Jail and flag layout on the authored half of the map. */
     home: {
-      /** Rectangle holding opponents tagged by this team. */
+      /** Rectangle holding opponents jailed by tags or hazards. */
       jail: {
         /** Horizontal world coordinate or vector component, increasing to the right. */
         x: number;
@@ -252,7 +252,7 @@ export interface UnitState {
   angularVelocity: number;
   /** Whether the unit is currently imprisoned. */
   jailed: boolean;
-  /** Whether the post-tag lock still prevents a jailbreak for this unit. */
+  /** Whether the jail lock still prevents movement and rescue after a tag or hazard. */
   jailLocked: boolean;
   /** Carried flag's ID, or null when the unit carries none. */
   carryingFlagId?: string | null;

@@ -106,6 +106,8 @@ export interface Game {
   joinPath?: string;
   /** Standalone match reservation details, including lobby phase, available slots and this account's own claim. */
   playerJoining?: {
+    /** Built-in opponent on a public external versus CPU match. */
+    cpuOpponent?: "cpu" | "cpu_advanced";
     /** Current simulation phase (lobby, running or paused). */
     phase: string;
     /** Team slots available to reserve in this lobby. */
@@ -332,6 +334,8 @@ export interface PracticeExercise {
 
 /** Choose at most one of presetId, mapId or preset. Omit all three for the scripted course. */
 export interface PracticeSetup {
+  /** Competitive maps, 1v1 and stage practice default to cpu. Omit for drills and solo exercises. */
+  opponent?: "cpu" | "cpu_advanced";
   /** Curated exercise ID from practicePresets. Omit mapId and tournament preset when set. */
   presetId?: string;
   /** ID of a built-in practice field. Omit for the scripted course or when using a stage preset. */
@@ -517,6 +521,10 @@ export class PlayerClient {
   } = {}): Promise<Reservation> {
     if (typeof options !== "object" || arguments.length > 2) throw new Error("Use joinMatch(id, { name, password }). The server assigns your team.");
     return this.request("POST", `matches/${seg(id)}/player-team`, options);
+  }
+  /** Get a terminal key for your disconnected team using its current claimId. This replaces any previous terminal key and preserves the original controller key. */
+  connectTeam(id: string, claimId: string): Promise<Reservation> {
+    return this.request("POST", `matches/${seg(id)}/player-team/connect`, { claimId });
   }
   /** Recover your reservation using the match ID and current claimId. Save the returned replacement claimId and credential for subsequent calls. */
   resumeTeam(id: string, claimId: string): Promise<Reservation> {

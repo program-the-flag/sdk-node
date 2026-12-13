@@ -1,3 +1,5 @@
+// Edit inputs and optional setup here. The SDK runner handles lobby phases and reconnects.
+// From the SDK checkout, run npm run play -- bot test after edits.
 // Use the assigned team ID to find our runners. The setup may also supply a custom team name.
 // The SDK sends this formation in the lobby and signals ready after acknowledgement.
 export function setup(state, { teamId, teamName, config }) {

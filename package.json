@@ -29,7 +29,10 @@
     "build": "tsc",
     "docs": "npm run build && node scripts/api-reference.mjs",
     "typecheck": "tsc --noEmit",
-    "practice-match": "npm run build && node bin/practice-match.mjs",
+    "practice": "node scripts/play.mjs practice",
+    "match": "node scripts/play.mjs match",
+    "tournament": "node scripts/play.mjs tournament",
+    "practice-example": "npm run build && node bin/practice-example.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "how-to-play-demo": "npm run build && node bin/how-to-play-demo.mjs",
     "local-bot": "npm run build && node bot/run.mjs",
@@ -42,7 +45,7 @@
   },
   "license": "MIT",
   "bin": {
-    "ptf-practice-match": "bin/practice-match.mjs"
+    "ptf-practice-example": "bin/practice-example.mjs"
   },
   "devDependencies": {
     "typescript": "7.0.2"

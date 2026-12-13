@@ -10,23 +10,29 @@ npm run how-to-play-demo
 
 The command opens the demo in your default browser and pairs automatically. Allow local network access if prompted. If needed, choose **Connect manually** in the SDK tab and paste the pairing code from your terminal. The bot joins, signals ready, picks up the flag, brakes, turns, and accelerates home. Edit the strategy in `bin/capture-controls.mjs`. When testing on another origin, use the command shown on that page.
 
-## 2. Run a practice match
+## 2. Try the circle-driving tutorial
 
 From the same checkout, start a private hosted Practice arena. For a local server, set `PTF_SERVER_URL` to its origin first.
 
 ```sh
-npm run practice-match
+npm run practice-example
 ```
 
-Sign in when prompted and open **Watch practice** in a browser signed into the same account. The first unit circles on open grass. Press Ctrl+C to end the arena. In `controls` in `bin/practice-match.mjs`, change the turn input from `0.75` to `0`. Run the command again and open its new watch link to see the runner accelerate straight ahead.
+Sign in when prompted and open **Watch practice** in a browser signed into the same account. The first unit circles on open grass. Press Ctrl+C to end the arena. In `controls` in `bin/practice-example.mjs`, change the turn input from `0.75` to `0`. Run the command again and open its new watch link to see the runner accelerate straight ahead.
 
 ## Play with your own controller
 
+After editing your strategy, run `npm run play -- bot test` or choose **Bots → Test my bot**. The [offline check](PLAYER_GUIDE.md#test-your-bot) runs the actual controller through a match and tournament, including resets, disconnects and a new roster. Append the path to a trusted `bot.toml` to test a separate project.
+
+Run `npm run practice` to start hosted Practice on Grass Field with your edited bot. The CLI uses your active profile or `PTF_SERVER_URL` and prompts for sign-in when needed.
+
 Edit `bot/controller.mjs` in the standalone checkout and run `npm ci && npm run play` to open the player TUI with your bot selected. Choose **Play against CPU** for a default match with a live score and clock, or **Practice with this bot** to choose a scripted course, built-in map, or released tournament preset. Sign in, review your controller and roster, then start Practice. Choose **Watch in browser** to see it run.
 
-In **Practice**, choose **Obstacle Course** or **1v1**, then **Start locally** or **Start online**. See [Practice exercises](PLAYER_GUIDE.md#practice-exercises). Run `npm run play -- practice list` for IDs, `npm run play -- practice --preset 1v1` for hosted play or `npm run play -- local --preset obstacle-course` for browser-hosted play. The player API exposes `practicePresets()`. Supply the chosen ID as `presetId` when creating Practice.
+Already reserved a team in Games? In the player menu, check the server under **Profiles** (6), then press **4** for **Matches**. Sign in with the same account and select **Connect bot** for your match and team. Press Enter to start the bot. Your browser key stays valid.
 
-For an official tournament, run `npm run play -- enter TOURNAMENT_ID` from this checkout. The command builds your edited starter, registers or resumes your team, and waits for fixtures. For headless sign-in or a team key already issued by the website, see the [tournament launch instructions](PLAYER_GUIDE.md#enter-or-resume-from-a-terminal).
+In **Practice**, choose **Obstacle Course** or **1v1**, then **Start locally** or **Start online**. See [Practice exercises](PLAYER_GUIDE.md#practice-exercises). Run `npm run practice -- list` for IDs, `npm run practice -- --preset 1v1` for hosted play or `npm run play -- local --preset obstacle-course` for browser-hosted play. The player API exposes `practicePresets()`. Supply the chosen ID as `presetId` when creating Practice.
+
+For an official tournament, run `npm run tournament -- join TOURNAMENT_ID` from this checkout. The command builds your edited starter, registers or resumes your team, and waits for fixtures. For headless sign-in or a team key already issued by the website, see the [tournament launch instructions](PLAYER_GUIDE.md#enter-or-resume-from-a-terminal).
 
 Your starter receives each fixture's resolved terrain and roster through `context.config`. Use the current unit radius for wall clearance when planning a route. [Read the fixture map](BOT_CONTRACT.md#read-the-fixture-map).
 
@@ -37,8 +43,8 @@ Your starter receives each fixture's resolved terrain and roster through `contex
 For a local game, set `PTF_SERVER_URL` to the origin of the player's homepage. Run `npm ci` from this checkout, then choose a journey.
 
 ```sh
-npm run practice-match -- host
-npm run practice-match -- join LOBBY_ID
+npm run match -- host
+npm run match -- join LOBBY_ID
 ```
 
 Join accepts the full ID or the unique eight-character ID in Games and obtains a fresh team key. To play again, run the same controller with the new ID. For an existing reservation, Games provides a command with your private environment. Pass `--replace` only to revoke its current key and disconnect its bot. Set `PTF_TEAM_NAME` for a custom team name and `PTF_MATCH_PASSWORD` for a private lobby. See [player workflows](PLAYER_GUIDE.md).
@@ -52,7 +58,7 @@ For tournaments, register your team in the bracket or through the SDK. To connec
 
 ### Browser-local Practice
 
-Sign in and open [Local Practice](https://programtheflag.dev/practice/local/). Choose your map and configure external or CPU teams, then click **Apply settings**. Open **Connect bot** for your team, select Node, and run the complete command from this checkout. It runs your strategy in `bot/controller.mjs`. Allow local-network access, then click **Start match** in the browser. Each external team can use a separate checkout. The **Local Practice** action in `ptf` can also manage all of your projects in one terminal.
+Sign in and open [Local Practice](https://programtheflag.dev/practice/local/). Select a map and choose **External**, **CPU** or **CPU - Advanced** for each team, then click **Apply settings**. Open **Connect bot** for your team, select Node, and run the complete command from this checkout. It runs your strategy in `bot/controller.mjs`. Allow local-network access, then click **Start match** in the browser. Each external team can use a separate checkout. The **Local Practice** action in `ptf` can also manage all of your projects in one terminal.
 
 Requires Node 22 or newer.
 
@@ -210,8 +216,8 @@ greater than the tick rate. Configurations below these minimums are rejected.
 ## Hosted CPU teams
 
 A team's optional match-configuration `controllerType` is `"external"` (the
-default) or `"cpu"`. The host selects CPU ownership in the lobby; CPU
-teams reject external SDK joins with `cpu_team`. Reset to the lobby and choose
+default), `"cpu"` or `"cpu_advanced"`. The host selects the controller in the
+lobby. Both CPU types reject external SDK joins with `cpu_team`. Reset to the lobby and choose
 External before connecting an SDK controller. CPU inputs use the same replay
 format as external inputs.
 

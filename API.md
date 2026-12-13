@@ -240,6 +240,16 @@ joinMatch(id: string, options?: {
 
 [Reservation](#reservation)
 
+### PlayerClient.connectTeam
+
+Get a terminal key for your disconnected team using its current claimId. This replaces any previous terminal key and preserves the original controller key.
+
+```ts
+connectTeam(id: string, claimId: string): Promise<Reservation>;
+```
+
+[Reservation](#reservation)
+
 ### PlayerClient.resumeTeam
 
 Recover your reservation using the match ID and current claimId. Save the returned replacement claimId and credential for subsequent calls.
@@ -1210,6 +1220,7 @@ export interface Game {
     watchPath?: string;
     joinPath?: string;
     playerJoining?: {
+        cpuOpponent?: "cpu" | "cpu_advanced";
         phase: string;
         openTeams: ListedTeam[];
         ownTeam?: ListedTeam & {
@@ -1230,6 +1241,7 @@ export interface Game {
 | `watchPath` | Browser path to the spectator view when viewing is available. |
 | `joinPath` | Browser path for entering the listed game when available. |
 | `playerJoining` | Standalone match reservation details, including lobby phase, available slots and this account's own claim. |
+| `playerJoining.cpuOpponent` | Built-in opponent on a public external versus CPU match. |
 | `playerJoining.phase` | Current simulation phase (lobby, running or paused). |
 | `playerJoining.openTeams` | Team slots available to reserve in this lobby. |
 | `playerJoining.ownTeam` | This account's reservation, including the current claimId, when present. |
@@ -1401,7 +1413,7 @@ export interface MatchConfig {
 | `tickRateHz` | Simulation steps per second. |
 | `updateRateHz` | Target state broadcasts per second. |
 | `maxInputRateHz` | Maximum input batches per second per controller, across all its units. |
-| `jailLockSeconds` | Seconds after a tag before the unit becomes eligible for a jailbreak. |
+| `jailLockSeconds` | Seconds of active play after a tag or hazard before a prisoner can move or be rescued. |
 | `field` | Resolved field dimensions in world units. A manually configured field can be up to 10,000 units on each axis. |
 | `field.width` | Horizontal extent in field units. |
 | `field.height` | Vertical extent in field units. |
@@ -1431,7 +1443,7 @@ export interface MatchConfig {
 | `terrain.effect.accelerationMultiplier` | Factor applied to the unit's acceleration on this surface. |
 | `terrain.effect.maxSpeedMultiplier` | Factor applied to the unit's top speed on this surface. |
 | `terrain.effect.linearDamping` | Velocity damping coefficient on this surface, per second. |
-| `terrain.effect.hazard` | Whether entering this surface triggers the terrain hazard rule. |
+| `terrain.effect.hazard` | Whether this surface returns carried flags and sends units to an opposing jail, chosen uniformly when there are multiple opponents. |
 | `map` | Optional map definition describing the home side and its axis of symmetry. |
 | `map.version` | Map data format version. |
 | `map.field` | Authored map width and height, each from 1 to 9,000 world units. |
@@ -1442,7 +1454,7 @@ export interface MatchConfig {
 | `map.diagonalJails` | Rotate the opposing jail about the field center. Defaults to the map's mirror axis. |
 | `map.flagZoneRadius` | Defender exclusion radius around each flag, in field units. |
 | `map.home` | Jail and flag layout on the authored half of the map. |
-| `map.home.jail` | Rectangle holding opponents tagged by this team. |
+| `map.home.jail` | Rectangle holding opponents jailed by tags or hazards. |
 | `map.home.jail.x` | Horizontal world coordinate or vector component, increasing to the right. |
 | `map.home.jail.y` | Vertical world coordinate or vector component, increasing downwards. |
 | `map.home.jail.width` | Horizontal extent in field units. |
@@ -1628,6 +1640,7 @@ Choose at most one of presetId, mapId or preset. Omit all three for the scripted
 
 ```ts
 export interface PracticeSetup {
+    opponent?: "cpu" | "cpu_advanced";
     presetId?: string;
     mapId?: string;
     preset?: {
@@ -1640,6 +1653,7 @@ export interface PracticeSetup {
 
 | Field | Meaning |
 | --- | --- |
+| `opponent` | Competitive maps, 1v1 and stage practice default to cpu. Omit for drills and solo exercises. |
 | `presetId` | Curated exercise ID from practicePresets. Omit mapId and tournament preset when set. |
 | `mapId` | ID of a built-in practice field. Omit for the scripted course or when using a stage preset. |
 | `preset` | Optional released event stage and side to rehearse using its fixed settings. |
@@ -1801,7 +1815,7 @@ One team's controller, home territory, jail and flag bases.
 
 ```ts
 export interface TeamConfig {
-    controllerType?: "external" | "cpu";
+    controllerType?: "external" | "cpu" | "cpu_advanced";
     id: string;
     name: string;
     color: string;
@@ -1836,7 +1850,7 @@ export interface TeamConfig {
 | `territory.y` | Vertical world coordinate or vector component, increasing downwards. |
 | `territory.width` | Horizontal extent in field units. |
 | `territory.height` | Vertical extent in field units. |
-| `jail` | Rectangle holding opponents tagged by this team. |
+| `jail` | Rectangle holding opponents jailed by tags or hazards. |
 | `jail.x` | Horizontal world coordinate or vector component, increasing to the right. |
 | `jail.y` | Vertical world coordinate or vector component, increasing downwards. |
 | `jail.width` | Horizontal extent in field units. |
@@ -2076,7 +2090,7 @@ export interface UnitState {
 | `rotation` | Heading in radians. Zero faces right and positive angles turn clockwise on screen. |
 | `angularVelocity` | Rotation rate in radians per second, positive clockwise on screen. |
 | `jailed` | Whether the unit is currently imprisoned. |
-| `jailLocked` | Whether the post-tag lock still prevents a jailbreak for this unit. |
+| `jailLocked` | Whether the jail lock still prevents movement and rescue after a tag or hazard. |
 | `carryingFlagId` | Carried flag's ID, or null when the unit carries none. |
 
 [Vec2](#vec2)

@@ -79,6 +79,8 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       : { url: url.href, credential, teamId: PTF_TEAM_ID! });
     let context: BotContext = { teamId: client.teamId, teamName: requestedName || "Player" };
     let interval = 1;
+    let inputPeriod = 0, nextInput = 0;
+    let lastScore: string | undefined;
     let lastTick = -Infinity;
     let failure: ClientError | ProtocolError | undefined;
     client.lobbySetup = state => strategy.setup?.(state, context) ?? { name: context.teamName };
@@ -87,19 +89,34 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       const teamId = client.teamId;
       const teamName = requestedName || config.teamSetup?.[teamId]?.name || config.teams.find(team => team.id === teamId)?.name || context.teamName;
       context = { teamId, teamName, config };
+      inputPeriod = 1000 / Math.max(1, config.maxInputRateHz ?? 1);
       interval = Math.ceil(config.tickRateHz / Math.max(1, config.maxInputRateHz ?? 1));
     };
     client.onReady = () => status("ready");
     client.onSnapshot = (state, tick) => {
       if (state.phase !== "running") { lastTick = -Infinity; return; }
+      if (env.PTF_MATCH_SECONDS) {
+        const score = JSON.stringify(state.scores);
+        if (score !== lastScore) console.log("PTF_STATUS " + JSON.stringify({ version: 1, event: "score", scores: state.scores }));
+        lastScore = score;
+      }
       if (tick >= lastTick && tick - lastTick < interval) return;
+      const now = performance.now();
+      if (!local && !tournament && role !== "practice" && now < nextInput) return;
       const inputs = strategy.inputs(state, context);
-      if (inputs.length) client.sendInputs(inputs);
+      if (inputs.length) {
+        client.sendInputs(inputs);
+        // Allow normal delivery jitter without spending accumulated idle time on a burst.
+        nextInput = Math.max(nextInput + inputPeriod, now + inputPeriod * 0.75);
+      }
       lastTick = tick;
     };
     const closed = new Promise<void>(resolve => { client.onClose = resolve; });
     client.onError = error => {
-      if (error.details.code === "rate_limited") return;
+      if (error.details.code === "rate_limited") {
+        nextInput = performance.now() + 2 * inputPeriod;
+        return;
+      }
       // An input sent from the last running snapshot can arrive after a reset.
       if (error.details.recoverable && error.details.code === "invalid_phase") return;
       failure = error;
