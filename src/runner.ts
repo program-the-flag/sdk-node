@@ -1,0 +1,138 @@
+import { ProgramTheFlagClient, type ClientError, type ProtocolError } from "./index.js";
+import type { ConfigureTeamPayload, MatchConfig, StateSnapshot, UnitInput } from "./types.js";
+
+type Immutable<T> = T extends object ? { readonly [K in keyof T]: Immutable<T[K]> } : T;
+
+function freezeConfig(value: unknown): void {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeConfig(child);
+    Object.freeze(value);
+  }
+}
+
+/** Team assigned to the controller. */
+export interface BotContext {
+  /** Resolved configuration for this fixture, including mirrored terrain. */
+  readonly config?: Immutable<MatchConfig>;
+  /** Assigned team identifier. */
+  teamId: string;
+  /** Requested display name. */
+  teamName: string;
+}
+
+/** Callbacks implemented by the player. */
+export interface BotStrategy {
+  /** Configure the team in the lobby. */
+  setup?(state: StateSnapshot, context: BotContext): ConfigureTeamPayload;
+  /** Return inputs for the current snapshot. */
+  inputs(state: StateSnapshot, context: BotContext): UnitInput[];
+}
+
+function status(event: string): void {
+  console.log("PTF_STATUS " + JSON.stringify({ version: 1, event }));
+}
+
+const wait = () => new Promise(resolve => setTimeout(resolve, 2000));
+
+async function probe(url: URL, credential: string, teamId: string): Promise<number> {
+  const target = new URL(url);
+  target.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  const response = await fetch(target, {
+    method: "HEAD",
+    headers: { "X-PTF-Controller-Credential": credential, "X-PTF-Team-Id": encodeURIComponent(teamId) },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  await response.body?.cancel();
+  return response.status;
+}
+
+type BotEnvironment = Readonly<Record<string, string | undefined>>;
+
+async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
+  const { PTF_URL, PTF_CREDENTIAL: credential = "", PTF_TEAM_ID } = env;
+  const requestedName = env.PTF_TEAM_NAME?.trim();
+  const local = env.PTF_LOCAL_INVITE;
+  const role = local ? "controller" : env.PTF_ROLE;
+  if ((!local && (!PTF_URL || !credential)) || (role !== "practice" && !PTF_TEAM_ID)) {
+    throw new Error("Missing bot connection settings");
+  }
+  const url = new URL(local ? "ws://127.0.0.1" : PTF_URL!);
+  const tournament = role === "tournament" || url.pathname.startsWith("/ws/v2/tournaments/");
+  let retries = 0;
+  while (true) {
+    if (tournament) {
+      let result: number;
+      try { result = await probe(url, credential, PTF_TEAM_ID!); }
+      catch (error) {
+        if (retries++ >= 5) throw error;
+        status("waiting");
+        await wait();
+        continue;
+      }
+      if (result === 410) { status("complete"); return; }
+      if (result === 409 || result === 503) { status("waiting"); await wait(); continue; }
+      if (result !== 204) throw new Error("Tournament controller rejected (HTTP " + result + ")");
+    }
+    const client = new ProgramTheFlagClient(role === "practice"
+      ? { url: url.href, credential, role: "practice" }
+      : { url: url.href, credential, teamId: PTF_TEAM_ID! });
+    let context: BotContext = { teamId: client.teamId, teamName: requestedName || "Player" };
+    let interval = 1;
+    let lastTick = -Infinity;
+    let failure: ClientError | ProtocolError | undefined;
+    client.lobbySetup = state => strategy.setup?.(state, context) ?? { name: context.teamName };
+    client.onConfig = config => {
+      freezeConfig(config);
+      const teamId = client.teamId;
+      const teamName = requestedName || config.teamSetup?.[teamId]?.name || config.teams.find(team => team.id === teamId)?.name || context.teamName;
+      context = { teamId, teamName, config };
+      interval = Math.ceil(config.tickRateHz / Math.max(1, config.maxInputRateHz ?? 1));
+    };
+    client.onReady = () => status("ready");
+    client.onSnapshot = (state, tick) => {
+      if (state.phase !== "running") { lastTick = -Infinity; return; }
+      if (tick >= lastTick && tick - lastTick < interval) return;
+      const inputs = strategy.inputs(state, context);
+      if (inputs.length) client.sendInputs(inputs);
+      lastTick = tick;
+    };
+    const closed = new Promise<void>(resolve => { client.onClose = resolve; });
+    client.onError = error => {
+      if (error.details.code === "rate_limited") return;
+      // An input sent from the last running snapshot can arrive after a reset.
+      if (error.details.recoverable && error.details.code === "invalid_phase") return;
+      failure = error;
+      client.close();
+    };
+    client.onClientError = error => { failure ??= error; if (error.kind !== "transport") client.close(); };
+    try {
+      if (local) {
+        const { listenLocalPractice } = await import("../bin/local-practice.mjs");
+        const listener = await listenLocalPractice(client, { invite: local, origin: env.PTF_LOCAL_ORIGIN, teamId: PTF_TEAM_ID });
+        await listener.connected;
+      } else {
+        await client.connect();
+      }
+      status("connected");
+      await closed;
+    } catch (error) {
+      if (!tournament && retries === 0) throw error;
+      if (retries++ >= 5) throw error;
+      await wait();
+      continue;
+    }
+    status("disconnected");
+    if (failure && (!("kind" in failure) || failure.kind !== "transport")) throw failure;
+    if (local) return;
+    if (!tournament && ++retries >= 5) throw new Error("Controller disconnected repeatedly");
+    if (tournament) retries = 0;
+    await wait();
+  }
+}
+
+/** Connect the strategy using the launcher environment and run until completion. */
+export async function runBot(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
+  try { await play(strategy, env); }
+  catch (error) { status("error"); throw error; }
+}

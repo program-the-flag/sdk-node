@@ -1,0 +1,57 @@
+{
+  "name": "@program-the-flag/node-sdk",
+  "version": "0.1.0",
+  "description": "Node controller SDK for Program the Flag",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./local-practice": {
+      "types": "./bin/local-practice.d.mts",
+      "import": "./bin/local-practice.mjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "API.md",
+    "bin"
+  ],
+  "dependencies": {
+    "@msgpack/msgpack": "3.1.3",
+    "ws": "8.23.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "docs": "npm run build && node scripts/api-reference.mjs",
+    "typecheck": "tsc --noEmit",
+    "practice-match": "npm run build && node bin/practice-match.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "how-to-play-demo": "npm run build && node bin/how-to-play-demo.mjs",
+    "local-bot": "npm run build && node bot/run.mjs",
+    "local-practice": "npm run build && node dist/example.js --local-practice",
+    "play": "node scripts/play.mjs",
+    "check:bot": "npm run build && node bot/run.mjs --check"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "bin": {
+    "ptf-practice-match": "bin/practice-match.mjs"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/program-the-flag/sdk-node.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
