@@ -1,32 +1,38 @@
 # Program the Flag Node SDK
 
+[Game reference](GAME.md) · [What do you want your bot to do?](GAME.md#what-do-you-want-your-bot-to-do)
+
+Working with a coding agent? See [controller instructions](AGENTS.md) for `bot/controller.mjs`, offline checks and private Practice.
+
 ## 1. Capture a flag in the browser demo
 
-Open the [capture demo](https://programtheflag.dev/how-to-play.html#demo), try the Browser tab and its copyable JavaScript, or select your SDK tab and run this command from the standalone SDK checkout after running `npm ci`.
+Open the [capture demo](https://programtheflag.dev/how-to-play.html#demo). On the **Browser** tab, paste the three JavaScript blocks into the console in order. To try the same demo from the SDK, select its tab and run the command below from the standalone checkout. Use Node.js 22 or newer and run `npm ci` once in the SDK checkout.
 
 ```sh
 npm run how-to-play-demo
 ```
 
-The command opens the demo in your default browser and pairs automatically. Allow local network access if prompted. If needed, choose **Connect manually** in the SDK tab and paste the pairing code from your terminal. The bot joins, signals ready, picks up the flag, brakes, turns, and accelerates home. Edit the strategy in `bin/capture-controls.mjs`. When testing on another origin, use the command shown on that page.
+The command opens the demo in your default browser and pairs automatically. Allow local network access if prompted. If needed, choose **Connect manually** in the SDK tab and paste the pairing code from your terminal. The bot joins, signals ready, picks up the flag, brakes, turns, and accelerates home. The demo strategy lives in `bin/capture-controls.mjs`. When testing on another origin, use the command shown on that page.
 
-## 2. Try the circle-driving tutorial
+## 2. Play your first match with the editable starter
 
-From the same checkout, start a private hosted Practice arena. For a local server, set `PTF_SERVER_URL` to its origin first.
+The capture demo uses its own scripts. From this public SDK checkout, run `npm run play` to open the player menu. Choose **Local Practice** and allow local-network access in the browser if prompted. No account is required.
 
-```sh
-npm run practice-example
-```
+1. Select **Grass Field** (`grass_field`), two runners per team, Team 1 **External** and Team 2 **CPU**. Click **Apply settings**.
+2. In the terminal, choose **Assign bot to …** and accept `bot/controller.mjs`.
+3. When your team is ready, click **Start match** in the browser. Watch North and South sprint toward the flag. The carrier brakes and turns before heading home.
 
-Sign in when prompted and open **Watch practice** in a browser signed into the same account. The first unit circles on open grass. Press Ctrl+C to end the arena. In `controls` in `bin/practice-example.mjs`, change the turn input from `0.75` to `0`. Run the command again and open its new watch link to see the runner accelerate straight ahead.
+## 3. Edit your bot and test it offline
 
-## Play with your own controller
+Follow [Build your bot](https://programtheflag.dev/how-to-play.html#bot) to change only `returnWithFlag` in `bot/controller.mjs`. Save, click **Reset match** in the browser, choose **Restart …** in the terminal, then start the match again. Compare the carrier’s running turn with the original stop. The lesson includes the original function to undo the edit.
 
 After editing your strategy, run `npm run play -- bot test` or choose **Bots → Test my bot**. The [offline check](PLAYER_GUIDE.md#test-your-bot) runs the actual controller through a match and tournament, including resets, disconnects and a new roster. Append the path to a trusted `bot.toml` to test a separate project.
 
+## 4. Practice and compete
+
 Run `npm run practice` to start hosted Practice on Grass Field with your edited bot. The CLI uses your active profile or `PTF_SERVER_URL` and prompts for sign-in when needed.
 
-Edit `bot/controller.mjs` in the standalone checkout and run `npm ci && npm run play` to open the player TUI with your bot selected. Choose **Play against CPU** for a default match with a live score and clock, or **Practice with this bot** to choose a scripted course, built-in map, or released tournament preset. Sign in, review your controller and roster, then start Practice. Choose **Watch in browser** to see it run.
+In the player menu, choose **Play against CPU** for a default match with a live score and clock, or **Practice with this bot** to choose a scripted course, built-in map, or released tournament preset. Sign in, review your controller and roster, then start Practice. Choose **Watch in browser** to see it run.
 
 Already reserved a team in Games? In the player menu, check the server under **Profiles** (6), then press **4** for **Matches**. Sign in with the same account and select **Connect bot** for your match and team. Press Enter to start the bot. Your browser key stays valid.
 
@@ -37,6 +43,22 @@ For an official tournament, run `npm run tournament -- join TOURNAMENT_ID` from 
 Your starter receives each fixture's resolved terrain and roster through `context.config`. Use the current unit radius for wall clearance when planning a route. [Read the fixture map](BOT_CONTRACT.md#read-the-fixture-map).
 
 [Browse the Node.js API reference](API.md). It lists the package exports, method signatures, callback payloads and fields. The same comments appear in JavaScript and TypeScript editors. From a standalone checkout, run `npm ci && npm run docs` to regenerate it.
+
+### Controller lifecycle
+
+The runner calls optional `setup(state, context)` in the lobby and `inputs(state, context)` only during play. Pausing stops inputs until play resumes. Each callback receives `context.tick` and `context.elapsedSeconds` (server tick divided by the configured tick rate). The simulation clock pauses with the match and advances through score breaks. Input callbacks can skip ticks.
+
+The runner freezes each callback's context. Store strategy memory separately. If your TypeScript tests construct a `BotContext`, include `tick: 0, elapsedSeconds: 0` for the lobby or the simulated values for play.
+
+After play, the next lobby triggers `onReset("match", context)` before setup, with the clock at zero. If a reconnect skips the lobby and the tick went backwards, the hook runs with the new snapshot's time. Initial setup and reconnecting to the same running game need no reset. A field reset during play triggers `onReset("round", context)` at the round event's tick. Scoring without a field reset leaves strategy memory alone.
+
+To wait three simulation seconds at kickoff, add `elapsedSeconds` to the starter’s destructured `{ teamId, config, elapsedSeconds }` parameter. Insert this at the start of the `.map(unit => {` callback before checking for a flag. Each free runner then resumes the usual sprint or return. A match reset repeats the wait. A round reset leaves the clock running.
+
+```js
+if (elapsedSeconds < 3) {
+  return { unitId: unit.id, forward: 0, lateral: 0, turn: 0 };
+}
+```
 
 ## Host or join a match
 
@@ -54,47 +76,19 @@ The website has walkthroughs for [Practice](https://programtheflag.dev/how-to-pl
 To build a strategy for the shared `ptf` CLI, use `runBot(strategy, process.env)`.
 See `BOT_CONTRACT.md` in the export for the launch contract.
 
-For tournaments, register your team in the bracket or through the SDK. To connect manually, use the URL, team ID, and key issued for your team. The controller example reconnects with those values across fixtures. For automatic fixture following with `runTournament`, see the player guide in `PLAYER_GUIDE.md`.
+For tournaments, register your team in the bracket or through the SDK. To connect manually, use the URL, team ID, and key issued for your team. The SDK runner reconnects with those values across fixtures. For automatic fixture following with `runTournament`, see the player guide in `PLAYER_GUIDE.md`.
 
 ### Browser-local Practice
 
-Sign in and open [Local Practice](https://programtheflag.dev/practice/local/). Select a map and choose **External**, **CPU** or **CPU - Advanced** for each team, then click **Apply settings**. Open **Connect bot** for your team, select Node, and run the complete command from this checkout. It runs your strategy in `bot/controller.mjs`. Allow local-network access, then click **Start match** in the browser. Each external team can use a separate checkout. The **Local Practice** action in `ptf` can also manage all of your projects in one terminal.
+Open [Local Practice](https://programtheflag.dev/practice/local/). Select a map and choose **External**, **CPU** or **CPU - Advanced** for each team, then click **Apply settings**. Open **Connect bot** for your team, select Node, and run the complete command from this checkout. It runs your strategy in `bot/controller.mjs`. Allow local-network access, then click **Start match** in the browser. Each external team can use a separate checkout. The **Local Practice** action in `ptf` can also manage all of your projects in one terminal.
 
 Requires Node 22 or newer.
 
-Claim an open team in Games to obtain its WebSocket URL, team ID and credential. Supply them through your environment.
+### Connect to a reserved team
 
-```ts
-import { ProgramTheFlagClient } from "@program-the-flag/node-sdk";
+In **Games → Connect your bot**, copy the launch command for your SDK and shell. Run it in this checkout to start `bot/controller.mjs`. Keep the command private. The runner handles setup, readiness, input pacing and reconnection.
 
-const client = new ProgramTheFlagClient({
-  url: process.env.PTF_URL!,
-  teamId: process.env.PTF_TEAM_ID!,
-  credential: process.env.PTF_CREDENTIAL!,
-});
-let readySent = false, nextInput = 0, interval = 100;
-client.onConfig = config => { interval = 1000 / Math.min(20, config.maxInputRateHz); };
-client.onSnapshot = (snapshot) => {
-  if (snapshot.phase === "lobby") {
-    if (!readySent) {
-      client.setTeamReady(true);
-      readySent = true;
-    }
-    return;
-  }
-  readySent = false;
-  const now = performance.now();
-  if (snapshot.phase !== "running" || now < nextInput) return;
-  nextInput = now + interval;
-  client.sendInputs(
-    snapshot.units
-      .filter((unit) => unit.teamId === client.teamId).slice(0, 1)
-      .filter((unit) => !unit.jailed)
-      .map((unit) => ({ unitId: unit.id, forward: 0.5, lateral: 0, turn: 0.75 })),
-  );
-};
-await client.connect();
-```
+For a custom low-level client, use the WebSocket URL, assigned team ID and credential from the reservation. Install your callbacks before connecting.
 
 Wait for `connect()` before sending commands. You can reconnect the same client
 after `onClose`. `onError` receives structured server rejections. Use
@@ -191,8 +185,10 @@ client.sendInputs(commands);
 
 An all-neutral decision still sends one batch with `inputs: []`. Calling
 `client.sendInputs([])` directly also clears all controls on acceptance.
-The strategy runner skips a decision when your strategy returns `[]`.
-Return explicit neutral commands to release controls through the runner.
+
+On every `inputs` call, return one command per free unit on your team, even
+while waiting. Set all three axes to zero for neutral units. Returning `[]`
+from the strategy skips the entire send. The runner handles input pacing.
 
 Nonzero commands for jailed units stay in the batch. The SDK keeps every row in Practice,
 while awaiting a roster snapshot after connecting or reconfiguration, and
@@ -202,9 +198,7 @@ locally before filtering.
 ## Input timing
 
 Refresh active controls every 100 ms or faster, even when their values have not
-changed, and do not exceed the match's `maxInputRateHz`. The snapshot-driven
-example meets this cadence at the supported 10–20 Hz update rates, provided
-the callback remains responsive. If decisions run more slowly, refresh the
+changed, and do not exceed the match's `maxInputRateHz`. The starter runner handles this automatically. If decisions run more slowly, refresh the
 latest controls on a separate timer within the input limit; stop that timer
 when the controller closes or stops intentionally. Each controller sends its own input refreshes.
 

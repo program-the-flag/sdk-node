@@ -40,6 +40,7 @@ Use `PlayerClient` to sign in and manage games. Use `ProgramTheFlagClient` to re
 - [PracticeUnitStats](#practiceunitstats)
 - [ProtocolError](#protocolerror)
 - [Reservation](#reservation)
+- [ResetReason](#resetreason)
 - [runBot](#runbot)
 - [ScoreBreakPayload](#scorebreakpayload)
 - [ServerError](#servererror)
@@ -924,18 +925,22 @@ export interface ArenaPaths {
 
 ## BotContext
 
-Team assigned to the controller.
+Team assignment and simulation clock for this callback.
 
 ```ts
 export interface BotContext {
+    readonly tick: number;
+    readonly elapsedSeconds: number;
     readonly config?: Immutable<MatchConfig>;
-    teamId: string;
-    teamName: string;
+    readonly teamId: string;
+    readonly teamName: string;
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
+| `tick` | Server tick for this snapshot or event. Lobby setup starts at zero. |
+| `elapsedSeconds` | Tick divided by tickRateHz. Pauses freeze time, while score breaks advance it. |
 | `config` | Resolved configuration for this fixture, including mirrored terrain. |
 | `teamId` | Assigned team identifier. |
 | `teamName` | Requested display name. |
@@ -944,16 +949,19 @@ export interface BotContext {
 
 ## BotStrategy
 
-Callbacks implemented by the player.
+The runner calls setup in the lobby and inputs only while running.
+After play, onReset("match", context) precedes the next lobby setup.
+A round reset calls onReset("round", context) without restarting the match clock or setup.
 
 ```ts
 export interface BotStrategy {
+    onReset?(reason: ResetReason, context: BotContext): void;
     setup?(state: StateSnapshot, context: BotContext): ConfigureTeamPayload;
     inputs(state: StateSnapshot, context: BotContext): UnitInput[];
 }
 ```
 
-[StateSnapshot](#statesnapshot) · [BotContext](#botcontext) · [ConfigureTeamPayload](#configureteampayload) · [UnitInput](#unitinput)
+[ResetReason](#resetreason) · [BotContext](#botcontext) · [StateSnapshot](#statesnapshot) · [ConfigureTeamPayload](#configureteampayload) · [UnitInput](#unitinput)
 
 ## ClientError
 
@@ -1731,6 +1739,14 @@ export interface Reservation extends ControllerGrant {
 | `claimId` | Reservation identifier needed to resume or leave the slot. Resuming replaces it. |
 
 [ControllerGrant](#controllergrant)
+
+## ResetReason
+
+A new match or fixture ("match"), or a field reset within the same match ("round").
+
+```ts
+export type ResetReason = "match" | "round";
+```
 
 ## runBot
 

@@ -522,4 +522,4 @@ export class ProgramTheFlagClient {
   }
 }
 
-export { runBot, type BotStrategy, type BotContext } from "./runner.js";
+export { runBot, type BotStrategy, type BotContext, type ResetReason } from "./runner.js";

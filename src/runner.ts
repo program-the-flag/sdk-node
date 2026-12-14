@@ -10,21 +10,32 @@ function freezeConfig(value: unknown): void {
   }
 }
 
-/** Team assigned to the controller. */
+/** Team assignment and simulation clock for this callback. */
 export interface BotContext {
+  /** Server tick for this snapshot or event. Lobby setup starts at zero. */
+  readonly tick: number;
+  /** Tick divided by tickRateHz. Pauses freeze time, while score breaks advance it. */
+  readonly elapsedSeconds: number;
   /** Resolved configuration for this fixture, including mirrored terrain. */
   readonly config?: Immutable<MatchConfig>;
   /** Assigned team identifier. */
-  teamId: string;
+  readonly teamId: string;
   /** Requested display name. */
-  teamName: string;
+  readonly teamName: string;
 }
 
-/** Callbacks implemented by the player. */
+/** A new match or fixture ("match"), or a field reset within the same match ("round"). */
+export type ResetReason = "match" | "round";
+
+/** The runner calls setup in the lobby and inputs only while running.
+ * After play, onReset("match", context) precedes the next lobby setup.
+ * A round reset calls onReset("round", context) without restarting the match clock or setup. */
 export interface BotStrategy {
+  /** Clear strategy memory for a new match or round. */
+  onReset?(reason: ResetReason, context: BotContext): void;
   /** Configure the team in the lobby. */
   setup?(state: StateSnapshot, context: BotContext): ConfigureTeamPayload;
-  /** Return inputs for the current snapshot. */
+  /** Return inputs for a running snapshot. Calls may skip ticks. */
   inputs(state: StateSnapshot, context: BotContext): UnitInput[];
 }
 
@@ -60,6 +71,9 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
   const url = new URL(local ? "ws://127.0.0.1" : PTF_URL!);
   const tournament = role === "tournament" || url.pathname.startsWith("/ws/v2/tournaments/");
   let retries = 0;
+  // Keep the previous match across transport reconnects, just like the player's strategy.
+  let previousTick: number | undefined;
+  let lastRoundEvent = 0;
   while (true) {
     if (tournament) {
       let result: number;
@@ -77,23 +91,47 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
     const client = new ProgramTheFlagClient(role === "practice"
       ? { url: url.href, credential, role: "practice" }
       : { url: url.href, credential, teamId: PTF_TEAM_ID! });
-    let context: BotContext = { teamId: client.teamId, teamName: requestedName || "Player" };
+    let team: Pick<BotContext, "teamId" | "teamName" | "config"> = {
+      teamId: client.teamId, teamName: requestedName || "Player",
+    };
+    const atTick = (tick: number): BotContext => Object.freeze({
+      ...team, tick, elapsedSeconds: team.config ? tick / team.config.tickRateHz : 0,
+    });
+    const resetMatch = (tick: number) => {
+      previousTick = undefined;
+      lastRoundEvent = 0;
+      strategy.onReset?.("match", atTick(tick));
+    };
+    let firstSnapshot = true;
     let interval = 1;
     let inputPeriod = 0, nextInput = 0;
     let lastScore: string | undefined;
     let lastTick = -Infinity;
     let failure: ClientError | ProtocolError | undefined;
-    client.lobbySetup = state => strategy.setup?.(state, context) ?? { name: context.teamName };
+    client.lobbySetup = state => {
+      // The lobby can arrive before, after or without a match_reset event.
+      if (previousTick !== undefined) resetMatch(0);
+      return strategy.setup?.(state, atTick(0)) ?? { name: team.teamName };
+    };
+    client.onEvent = (event, tick) => {
+      if (event.kind !== "round_reset" || event.eventId <= lastRoundEvent) return;
+      lastRoundEvent = event.eventId;
+      strategy.onReset?.("round", atTick(tick));
+    };
     client.onConfig = config => {
       freezeConfig(config);
       const teamId = client.teamId;
-      const teamName = requestedName || config.teamSetup?.[teamId]?.name || config.teams.find(team => team.id === teamId)?.name || context.teamName;
-      context = { teamId, teamName, config };
+      const teamName = requestedName || config.teamSetup?.[teamId]?.name || config.teams.find(t => t.id === teamId)?.name || team.teamName;
+      team = { teamId, teamName, config };
       inputPeriod = 1000 / Math.max(1, config.maxInputRateHz ?? 1);
       interval = Math.ceil(config.tickRateHz / Math.max(1, config.maxInputRateHz ?? 1));
     };
     client.onReady = () => status("ready");
     client.onSnapshot = (state, tick) => {
+      // A new connection can join a later fixture already in progress.
+      if (firstSnapshot && previousTick !== undefined && tick < previousTick) resetMatch(tick);
+      firstSnapshot = false;
+      if (state.phase !== "lobby") previousTick = tick;
       if (state.phase !== "running") { lastTick = -Infinity; return; }
       if (env.PTF_MATCH_SECONDS) {
         const score = JSON.stringify(state.scores);
@@ -103,7 +141,7 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       if (tick >= lastTick && tick - lastTick < interval) return;
       const now = performance.now();
       if (!local && !tournament && role !== "practice" && now < nextInput) return;
-      const inputs = strategy.inputs(state, context);
+      const inputs = strategy.inputs(state, atTick(tick));
       if (inputs.length) {
         client.sendInputs(inputs);
         // Allow normal delivery jitter without spending accumulated idle time on a burst.

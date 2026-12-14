@@ -1,5 +1,9 @@
 // Edit inputs and optional setup here. The SDK runner handles lobby phases and reconnects.
 // From the SDK checkout, run npm run play -- bot test after edits.
+// Optional hook: export function onReset(reason, context) { ... }
+// The first lobby calls setup directly. Clear match memory on "match" before the next setup.
+// "round" signals a field reset during play. The clock continues and setup is skipped.
+
 // Use the assigned team ID to find our runners. The setup may also supply a custom team name.
 // The SDK sends this formation in the lobby and signals ready after acknowledgement.
 export function setup(state, { teamId, teamName, config }) {
@@ -26,8 +30,12 @@ export function setup(state, { teamId, teamName, config }) {
   return { name: teamName, units };
 }
 
-// The runner calls inputs with live state during play, including after a restart.
+// inputs runs only during play and resumes after pauses. Calls can skip ticks.
+// Use context.tick or destructure elapsedSeconds below for timing (e.g. elapsedSeconds < 3).
+// The simulation clock freezes during pauses and advances during score breaks.
 export function inputs(state, { teamId, config }) {
+  // Return one command per free unit on every call, even while waiting.
+  // Set all three axes to zero for neutral units. [] skips the entire send.
   const home = config?.teams.find(team => team.id === teamId)?.territory;
   if (!home) return [];
   return state.units.filter(unit => unit.teamId === teamId && !unit.jailed).map(unit => {

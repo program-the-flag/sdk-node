@@ -228,8 +228,9 @@ for (const local of [false, true]) {
     });
 }
 
-test("runner skips empty strategies but sends neutral decisions in each successive fixture", { timeout: 12_000 }, async () => {
-  const sizes = [2, 8];
+test("runner distinguishes reconnects from new fixtures and sends neutral decisions", { timeout: 15_000 }, async () => {
+  const sizes = [2, 2, 8];
+  const resets = [];
   const seen = [];
   const sent = [];
   const neutral = { unitId: "red-runner-1", forward: 0, lateral: 0, turn: 0 };
@@ -250,17 +251,20 @@ test("runner skips empty strategies but sends neutral decisions in each successi
       peer.on("message", data => {
         const command = JSON.parse(data);
         sent.push([command.tick, command.sequence, command.payload.inputs]);
-        if (command.tick === 14) peer.close();
+        if (command.tick === 14 || command.tick === 24) peer.close();
       });
       const units = Array.from({ length: sizes[index] }, (_, i) => ({ id: "red-runner-" + (i + 1), teamId: "red" }));
-      for (const tick of [10, 12, 14]) {
+      // Reconnect mid-match, then join a new fixture already in progress.
+      for (const tick of index === 1 ? [20, 22, 24] : [10, 12, 14]) {
         send(peer, "state_snapshot", { phase: "running", scores: [], teams: [], units, flags: [] }, tick);
       }
     });
   });
   try {
     let decision = 0;
-    await runBot({ inputs(_state, { config, teamName }) {
+    await runBot({ onReset(reason, { teamName, tick, elapsedSeconds }) {
+      resets.push([reason, teamName, tick, elapsedSeconds, decision]);
+    }, inputs(_state, { config, teamName }) {
       const step = decision++ % 3;
       if (step === 1) return [neutral];
       if (step === 2) return [{ ...neutral, forward: 1 }];
@@ -268,14 +272,77 @@ test("runner skips empty strategies but sends neutral decisions in each successi
       return [];
     } }, { PTF_URL: `ws://127.0.0.1:${http.address().port}/ws/v2/tournaments/test/controller`,
       PTF_CREDENTIAL: "fixture", PTF_ROLE: "tournament", PTF_TEAM_ID: "red", PTF_TEAM_NAME: "   " });
-    assert.deepEqual(seen, [["Fixture 0", 2, 10, true], ["Fixture 1", 8, 11, true]]);
+    assert.deepEqual(seen, [["Fixture 0", 2, 10, true], ["Fixture 1", 2, 11, true], ["Fixture 2", 8, 12, true]]);
+    assert.deepEqual(resets, [["match", "Fixture 2", 10, 10 / 30, 6]]);
     const expected = [[12, 2, []], [14, 3, [{ ...neutral, forward: 1 }]]];
-    assert.deepEqual(sent, [...expected, ...expected]);
+    assert.deepEqual(sent, [...expected, ...expected.map(([tick, ...rest]) => [tick + 10, ...rest]), ...expected]);
   } finally {
     for (const peer of sockets.clients) peer.terminate();
     await new Promise(resolve => sockets.close(resolve));
     await new Promise(resolve => http.close(resolve));
   }
+});
+
+test("runner repeats a timed opening across lobby resets and keeps the clock across rounds", { timeout: 10_000 }, async t => {
+  let joined = false;
+  const http = createServer((_, response) => response.writeHead(joined ? 410 : 204).end());
+  const sockets = new WebSocketServer({ server: http });
+  t.after(() => {
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    http.close();
+  });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const sent = [];
+  sockets.once("connection", peer => {
+    joined = true;
+    peer.once("message", () => {
+      welcome(peer);
+      const units = [{ id: "red-1", teamId: "red" }];
+      const frame = (phase, tick) => send(peer, "state_snapshot", { phase, scores: [], teams: [], units, flags: [] }, tick);
+      const event = (kind, eventId, tick) => send(peer, "game_event", { eventId, kind, message: kind }, tick);
+      peer.on("message", raw => {
+        const command = JSON.parse(raw);
+        if (command.type !== "unit_inputs") return;
+        sent.push(command.payload.inputs[0]?.forward ?? 0);
+        if (sent.length === 9) peer.close();
+      });
+      for (const [index, hz] of [10, 20, 60].entries()) {
+        send(peer, "match_config", { seed: 1, tickRateHz: hz, updateRateHz: hz, maxInputRateHz: hz,
+          field: { width: 100, height: 60 }, teams: [{ id: "red" }], terrain: [], roster: [] }, 0);
+        if (index === 1) event("match_reset", 4, 0);
+        frame("lobby", 0);
+        if (index === 2) event("match_reset", 5, 0);
+        frame("lobby", 0);
+        frame("running", 0);
+        frame("paused", hz);
+        frame("running", 3 * hz - 1);
+        frame("running", 3 * hz);
+        if (index === 0) {
+          event("scored", 1, 31);
+          event("round_reset", 2, 81);
+          event("round_reset", 2, 81);
+          event("round_reset", 3, 150);
+        }
+      }
+    });
+  });
+  const calls = [];
+  await runBot({
+    onReset(reason, context) { calls.push([reason, context]); },
+    setup(_state, context) { calls.push(["setup", context]); return { name: context.teamName }; },
+    inputs(state, context) {
+      calls.push(["inputs", context]);
+      return [{ unitId: state.units[0].id, forward: context.elapsedSeconds < 3 ? 0 : 1, lateral: 0, turn: 0 }];
+    },
+  }, { PTF_URL: `ws://127.0.0.1:${http.address().port}/`, PTF_ROLE: "tournament", PTF_CREDENTIAL: "fixture", PTF_TEAM_ID: "red" });
+  const opening = hz => [["setup", 0, 0], ["inputs", 0, 0], ["inputs", hz * 3 - 1, (hz * 3 - 1) / hz], ["inputs", hz * 3, 3]];
+  assert.deepEqual(calls.map(([kind, { tick, elapsedSeconds }]) => [kind, tick, elapsedSeconds]), [
+    ...opening(10), ["round", 81, 8.1], ["round", 150, 15],
+    ["match", 0, 0], ...opening(20), ["match", 0, 0], ...opening(60),
+  ]);
+  assert.deepEqual(sent, [0, 0, 1, 0, 0, 1, 0, 0, 1]);
 });
 
 test("reports matching ACKs and active state gaps when the server enables diagnostics", { timeout: 6_000 }, async (t) => {

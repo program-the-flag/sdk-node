@@ -32,11 +32,9 @@
     "practice": "node scripts/play.mjs practice",
     "match": "node scripts/play.mjs match",
     "tournament": "node scripts/play.mjs tournament",
-    "practice-example": "npm run build && node bin/practice-example.mjs",
     "test": "npm run build && node --test test/*.test.mjs",
     "how-to-play-demo": "npm run build && node bin/how-to-play-demo.mjs",
     "local-bot": "npm run build && node bot/run.mjs",
-    "local-practice": "npm run build && node dist/example.js --local-practice",
     "play": "node scripts/play.mjs",
     "check:bot": "npm run build && node bot/run.mjs --check"
   },
@@ -44,9 +42,6 @@
     "node": ">=22"
   },
   "license": "MIT",
-  "bin": {
-    "ptf-practice-example": "bin/practice-example.mjs"
-  },
   "devDependencies": {
     "typescript": "7.0.2"
   },
