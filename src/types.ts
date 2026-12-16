@@ -12,7 +12,7 @@ export type MatchPhase = "lobby" | "running" | "paused";
 /** One team's controller, home territory, jail and flag bases. */
 export interface TeamConfig {
   /** Selects an external bot or the server CPU. The default is external. */
-  controllerType?: "external" | "cpu" | "cpu_advanced";
+  controllerType?: "external" | "cpu" | "cpu_advanced" | "cpu_xtreme";
   /** Identifier of this entry, used in references to it. */
   id: string;
   /** Display name shown to players. */
@@ -90,6 +90,8 @@ export interface MatchConfig {
   maxInputRateHz: number;
   /** Seconds of active play after a tag or hazard before a prisoner can move or be rescued. */
   jailLockSeconds?: number;
+  /** Seconds of active play after a rescue before this jail catches remaining units and reopens. Defaults to 15, minimum 1. */
+  jailbreakCooldownSeconds?: number;
   /** Resolved field dimensions in world units. A manually configured field can be up to 10,000 units on each axis. */
   field: {
     /** Horizontal extent in field units. */
@@ -276,6 +278,8 @@ export interface FlagState {
 
 /** Complete decoded game state at one server tick. Use team IDs to select your own units. */
 export interface StateSnapshot {
+  /** Remaining active ticks per cooling jail, keyed by its owning team ID. */
+  jailbreakCooldownTicks: Record<string, number>;
   /** Current simulation phase (lobby, running or paused). */
   phase: MatchPhase;
   /** Period and remaining whole seconds, or null during untimed play. */
@@ -325,6 +329,8 @@ export interface UnitInput {
 
 /** A discrete occurrence such as a tag, jailbreak or score. Participant fields depend on the event kind. */
 export interface GameEvent {
+  /** Free units caught at the end of a jailbreak cooldown. */
+  rejailedCount?: number;
   /** Server-assigned identifier for this game event. */
   eventId: number;
   /** Event discriminator, such as tagged, jailbreak or scored. */

@@ -801,6 +801,7 @@ Complete decoded game state at one server tick. Use team IDs to select your own 
 
 ```ts
 export interface StateSnapshot {
+    jailbreakCooldownTicks: Record<string, number>;
     phase: MatchPhase;
     clock: {
         overtime: boolean;
@@ -824,6 +825,7 @@ export interface StateSnapshot {
 
 | Field | Meaning |
 | --- | --- |
+| `jailbreakCooldownTicks` | Remaining active ticks per cooling jail, keyed by its owning team ID. |
 | `phase` | Current simulation phase (lobby, running or paused). |
 | `clock` | Period and remaining whole seconds, or null during untimed play. |
 | `clock.overtime` | True during sudden death. |
@@ -1252,7 +1254,9 @@ export interface Game {
     watchPath?: string;
     joinPath?: string;
     playerJoining?: {
-        cpuOpponent?: "cpu" | "cpu_advanced";
+        cpuOpponent?: "cpu" | "cpu_advanced" | "cpu_xtreme";
+        mapId?: string;
+        unitsPerTeam?: number;
         phase: string;
         openTeams: ListedTeam[];
         ownTeam?: ListedTeam & {
@@ -1274,6 +1278,8 @@ export interface Game {
 | `joinPath` | Browser path for entering the listed game when available. |
 | `playerJoining` | Standalone match reservation details, including lobby phase, available slots and this account's own claim. |
 | `playerJoining.cpuOpponent` | Built-in opponent on a public external versus CPU match. |
+| `playerJoining.mapId` | Built-in map ID of an automatic lobby. |
+| `playerJoining.unitsPerTeam` | Number of units on each side in an automatic lobby. |
 | `playerJoining.phase` | Current simulation phase (lobby, running or paused). |
 | `playerJoining.openTeams` | Team slots available to reserve in this lobby. |
 | `playerJoining.ownTeam` | This account's reservation, including the current claimId, when present. |
@@ -1288,6 +1294,7 @@ A discrete occurrence such as a tag, jailbreak or score. Participant fields depe
 
 ```ts
 export interface GameEvent {
+    rejailedCount?: number;
     eventId: number;
     kind: string;
     teamId?: string | null;
@@ -1301,6 +1308,7 @@ export interface GameEvent {
 
 | Field | Meaning |
 | --- | --- |
+| `rejailedCount` | Free units caught at the end of a jailbreak cooldown. |
 | `eventId` | Server-assigned identifier for this game event. |
 | `kind` | Event discriminator, such as tagged, jailbreak or scored. |
 | `teamId` | Team identifier used in the arena or tournament. |
@@ -1368,6 +1376,7 @@ export interface MatchConfig {
     updateRateHz: number;
     maxInputRateHz: number;
     jailLockSeconds?: number;
+    jailbreakCooldownSeconds?: number;
     field: {
         width: number;
         height: number;
@@ -1446,6 +1455,7 @@ export interface MatchConfig {
 | `updateRateHz` | Target state broadcasts per second. |
 | `maxInputRateHz` | Maximum input batches per second per controller, across all its units. |
 | `jailLockSeconds` | Seconds of active play after a tag or hazard before a prisoner can move or be rescued. |
+| `jailbreakCooldownSeconds` | Seconds of active play after a rescue before this jail catches remaining units and reopens. Defaults to 15, minimum 1. |
 | `field` | Resolved field dimensions in world units. A manually configured field can be up to 10,000 units on each axis. |
 | `field.width` | Horizontal extent in field units. |
 | `field.height` | Vertical extent in field units. |
@@ -1714,7 +1724,7 @@ Choose at most one of presetId, mapId or preset. Omit all three for the scripted
 
 ```ts
 export interface PracticeSetup {
-    opponent?: "cpu" | "cpu_advanced";
+    opponent?: "cpu" | "cpu_advanced" | "cpu_xtreme";
     presetId?: string;
     mapId?: string;
     preset?: {
@@ -1879,7 +1889,7 @@ export interface Stage {
     map?: MatchConfig["map"] | null;
     mapName?: string;
     useDefaultMap?: boolean;
-    settings?: Partial<Pick<MatchConfig, "seed" | "tickRateHz" | "updateRateHz" | "maxInputRateHz" | "jailLockSeconds" | "roster">>;
+    settings?: Partial<Pick<MatchConfig, "seed" | "tickRateHz" | "updateRateHz" | "maxInputRateHz" | "jailLockSeconds" | "jailbreakCooldownSeconds" | "roster">>;
 }
 ```
 
@@ -1889,7 +1899,7 @@ export interface Stage {
 | `map` | Optional map definition describing the home side and its axis of symmetry. |
 | `mapName` | Name of the map selected for this stage. |
 | `useDefaultMap` | Whether this stage selects the default map layout. |
-| `settings` | Stage overrides for seed, tickRateHz, updateRateHz, maxInputRateHz, jailLockSeconds and roster. Use map to change the field or terrain. |
+| `settings` | Stage overrides for seed, tickRateHz, updateRateHz, maxInputRateHz, jailLockSeconds, jailbreakCooldownSeconds and roster. Use map to change the field or terrain. |
 
 [MatchConfig](#matchconfig)
 
@@ -1899,7 +1909,7 @@ One team's controller, home territory, jail and flag bases.
 
 ```ts
 export interface TeamConfig {
-    controllerType?: "external" | "cpu" | "cpu_advanced";
+    controllerType?: "external" | "cpu" | "cpu_advanced" | "cpu_xtreme";
     id: string;
     name: string;
     color: string;

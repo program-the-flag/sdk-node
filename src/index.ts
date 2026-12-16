@@ -199,7 +199,7 @@ export class ProgramTheFlagClient {
       const protocols = scoreBreaks ? ["ptf-score-break-v2"] : [];
       const url = new URL(this.url);
       url.searchParams.set("asymmetricMaps", "1");
-      url.searchParams.set("stateFrame", "3");
+      url.searchParams.set("stateFrame", "4");
       url.searchParams.set("diagonalJails", "1");
       if (this.role === "controller") {
         url.searchParams.set("connectionMetrics", "1");
@@ -244,6 +244,7 @@ export class ProgramTheFlagClient {
       const join = () => {
         if (this.attempt !== attempt) return;
         try {
+          if (local && this.role === "controller") socket.send("stateFrame=4");
           this.send(attempt, "join", {
             role: this.role,
             teamId: this.role === "controller" ? this.teamId : null,

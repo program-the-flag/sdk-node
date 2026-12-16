@@ -107,7 +107,11 @@ export interface Game {
   /** Standalone match reservation details, including lobby phase, available slots and this account's own claim. */
   playerJoining?: {
     /** Built-in opponent on a public external versus CPU match. */
-    cpuOpponent?: "cpu" | "cpu_advanced";
+    cpuOpponent?: "cpu" | "cpu_advanced" | "cpu_xtreme";
+    /** Built-in map ID of an automatic lobby. */
+    mapId?: string;
+    /** Number of units on each side in an automatic lobby. */
+    unitsPerTeam?: number;
     /** Current simulation phase (lobby, running or paused). */
     phase: string;
     /** Team slots available to reserve in this lobby. */
@@ -171,8 +175,8 @@ export interface Stage {
   mapName?: string;
   /** Whether this stage selects the default map layout. */
   useDefaultMap?: boolean;
-  /** Stage overrides for seed, tickRateHz, updateRateHz, maxInputRateHz, jailLockSeconds and roster. Use map to change the field or terrain. */
-  settings?: Partial<Pick<MatchConfig, "seed" | "tickRateHz" | "updateRateHz" | "maxInputRateHz" | "jailLockSeconds" | "roster">>;
+  /** Stage overrides for seed, tickRateHz, updateRateHz, maxInputRateHz, jailLockSeconds, jailbreakCooldownSeconds and roster. Use map to change the field or terrain. */
+  settings?: Partial<Pick<MatchConfig, "seed" | "tickRateHz" | "updateRateHz" | "maxInputRateHz" | "jailLockSeconds" | "jailbreakCooldownSeconds" | "roster">>;
 }
 /** Registered entrant's stable team ID and display name. */
 export interface TournamentTeam {
@@ -364,7 +368,7 @@ export interface PracticeExercise {
 /** Choose at most one of presetId, mapId or preset. Omit all three for the scripted course. */
 export interface PracticeSetup {
   /** Competitive maps, 1v1 and stage practice default to cpu. Omit for drills and solo exercises. */
-  opponent?: "cpu" | "cpu_advanced";
+  opponent?: "cpu" | "cpu_advanced" | "cpu_xtreme";
   /** Curated exercise ID from practicePresets. Omit mapId and tournament preset when set. */
   presetId?: string;
   /** ID of a built-in practice field. Omit for the scripted course or when using a stage preset. */

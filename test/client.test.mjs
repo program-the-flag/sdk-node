@@ -50,6 +50,18 @@ test("the decoder preserves its baseline after an invalid jail lock", () => {
   assert.equal(unlocked.jailLocked, false);
 });
 
+test("v4 cooldowns track jail owners across keyframes and dynamic frames", () => {
+  const decoder = new StateFrameDecoder();
+  const read = key => decoder.decode(arrayBuffer(Buffer.from(stateFrames[key], "hex"))).snapshot;
+  assert.deepEqual(read("cooldown").jailbreakCooldownTicks, { blue: 450 });
+  const next = read("cooldownDynamic");
+  assert.deepEqual(next.jailbreakCooldownTicks, { blue: 447 });
+  assert.equal(next.clock.secondsRemaining, 89);
+  const bad = decode(Buffer.from(stateFrames.cooldown, "hex"));
+  bad[12] = [1];
+  assert.throws(() => decoder.decode(arrayBuffer(encode(bad))));
+});
+
 test("overtime keyframes and dynamic frames update the clock and pickup totals", () => {
   const decoder = new StateFrameDecoder();
   const read = key => decoder.decode(arrayBuffer(Buffer.from(stateFrames[key], "hex"))).snapshot;
@@ -130,7 +142,7 @@ async function wireFixture(t, role = "controller") {
     assert.deepEqual(Object.fromEntries(url.searchParams), {
       asymmetricMaps: "1",
       diagonalJails: "1",
-      stateFrame: "3",
+      stateFrame: "4",
       ...(role === "controller" ? { connectionMetrics: "1", matchResult: "1" } : {}),
     });
     const [message] = await once(peer, "message");
@@ -225,7 +237,16 @@ for (const local of [false, true]) {
         const [port, secret] = listener.code.split(".");
         peer = new PeerSocket(`ws://127.0.0.1:${port}/practice/${secret}`, { origin });
         t.after(() => { peer.terminate(); listener.close(); });
-        await once(peer, "message");
+        const handshake = [];
+        await new Promise(resolve => {
+          const read = data => {
+            handshake.push(data.toString());
+            if (handshake.length === 2) { peer.off("message", read); resolve(); }
+          };
+          peer.on("message", read);
+        });
+        assert.equal(handshake[0], "stateFrame=4");
+        assert.equal(JSON.parse(handshake[1]).type, "join");
         connected = listener.connected;
       } else {
         ({ peer, welcome: connected } = await join());

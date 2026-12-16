@@ -36,6 +36,8 @@ export function parseServerMessage(text: string, acceptMatchResult = false): Env
     case "match_config":
       if (!integer(payload.seed) || !integer(payload.tickRateHz, 1) ||
           !integer(payload.updateRateHz, 1) || !integer(payload.maxInputRateHz, 1) ||
+          (payload.jailbreakCooldownSeconds !== undefined &&
+            (!integer(payload.jailbreakCooldownSeconds, 1) || payload.jailbreakCooldownSeconds > 65535)) ||
           (payload.jailLockSeconds !== undefined &&
             (typeof payload.jailLockSeconds !== "number" || !integer(payload.jailLockSeconds) || payload.jailLockSeconds > 65535)) ||
           !record(payload.field) || !Array.isArray(payload.teams) ||
@@ -48,6 +50,11 @@ export function parseServerMessage(text: string, acceptMatchResult = false): Env
           !Array.isArray(payload.units) || !Array.isArray(payload.flags)) {
         throw new Error("invalid state snapshot");
       }
+      const teams = payload.teams;
+      if (payload.jailbreakCooldownTicks === undefined) payload.jailbreakCooldownTicks = {};
+      if (!record(payload.jailbreakCooldownTicks) || Object.entries(payload.jailbreakCooldownTicks).some(
+        ([id, left]) => !integer(left, 1) || left > 65535 * 60 || !teams.some(
+          (team: unknown) => record(team) && team.teamId === id))) throw new Error("invalid jailbreak cooldowns");
       payload.clock ??= null;
       if (payload.clock !== null && (!record(payload.clock) || typeof payload.clock.overtime !== "boolean" ||
           !integer(payload.clock.secondsRemaining) || payload.clock.secondsRemaining > 0xffffffff)) {
@@ -56,6 +63,8 @@ export function parseServerMessage(text: string, acceptMatchResult = false): Env
       normalizePickups(payload.scores);
       break;
     case "game_event":
+      if (payload.kind === "jailbreak_cooldown_ended" &&
+          (!integer(payload.rejailedCount) || payload.rejailedCount > 400)) throw new Error("invalid re-jail count");
       if (!integer(payload.eventId, 1) || typeof payload.kind !== "string" || typeof payload.message !== "string") {
         throw new Error("invalid game event");
       }

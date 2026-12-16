@@ -40,9 +40,9 @@ export class StateFrameDecoder {
       maxStrLength: 256,
       maxBinLength: 0,
       maxExtLength: 0,
-    }), 12);
+    }), 13);
     const [wireVersion, kind, rawVersion, rawBase, rawTick, rawPhase, rawIndex] = frame;
-    if (!((wireVersion === 2 && frame.length === 11) || (wireVersion === 3 && frame.length === 12))) invalid("frame version");
+    if (!((wireVersion === 2 && frame.length === 11) || (wireVersion === 3 && frame.length === 12) || (wireVersion === 4 && frame.length === 13))) invalid("frame version");
     const stateVersion = integer(rawVersion, 1);
     const baseVersion = integer(rawBase);
     const tick = integer(rawTick);
@@ -53,13 +53,14 @@ export class StateFrameDecoder {
     }
 
     const scores = array(frame[7], MAX_TEAMS).map((score) => integer(score, 0, 0xffff_ffff));
-    const [rawClock, rawPickups] = wireVersion === 3 ? tuple(frame[11], 2) : [null, scores.map(() => 0)];
+    const [rawClock, rawPickups] = wireVersion !== 2 ? tuple(frame[11], 2) : [null, scores.map(() => 0)];
     let clock: StateSnapshot["clock"] = null;
     if (rawClock !== null) {
       const [overtime, seconds] = tuple(rawClock, 2);
       clock = { overtime: boolean(overtime), secondsRemaining: integer(seconds, 0, 0xffff_ffff) };
     }
     const pickups = tuple(rawPickups, scores.length).map(n => integer(n, 0, 0xffff_ffff));
+    const cooldowns = wireVersion === 4 ? tuple(frame[12], scores.length).map(n => integer(n, 0, 65535 * 60)) : [];
     const teams = array(frame[8], MAX_TEAMS).map((rawTeam) => {
       const [connected, connectionId, lastSequence] = tuple(rawTeam, 3);
       return {
@@ -106,6 +107,7 @@ export class StateFrameDecoder {
     const snapshot: StateSnapshot = {
       phase,
       clock,
+      jailbreakCooldownTicks: Object.fromEntries(cooldowns.flatMap((left, i) => left ? [[index.teams[i]!, left]] : [])),
       scores: scores.map((score, i) => ({ teamId: index.teams[i]!, score, flagPickups: pickups[i]! })),
       teams: teams.map((team, i) => ({ teamId: index.teams[i]!, ...team })),
       units: units.map(({ carried, ...unit }, i) => ({
