@@ -151,6 +151,12 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
     };
     const closed = new Promise<void>(resolve => { client.onClose = resolve; });
     client.onError = error => {
+      // A late input can cross the official result. Re-probe the same team
+      // endpoint even when the previous fixture has not closed its socket yet.
+      if (tournament && error.details.recoverable && error.details.code === "match_finished") {
+        client.close();
+        return;
+      }
       if (error.details.code === "rate_limited") {
         nextInput = performance.now() + 2 * inputPeriod;
         return;

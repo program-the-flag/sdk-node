@@ -434,6 +434,10 @@ export class ProgramTheFlagClient {
         }
         attempt.latestTick = envelope.tick;
         attempt.welcomed = true;
+        // The browser sends the same welcome through direct pairing and the terminal relay.
+        if (this.role === "controller" && envelope.payload.connectionId === `local-bot:${this.teamId}`) {
+          attempt.decoder = new StateFrameDecoder(true);
+        }
         if (this.role === "controller" && envelope.payload.connectionMetrics === true) attempt.metrics = new ConnectionMetrics();
         clearTimeout(attempt.timer);
         attempt.resolve();

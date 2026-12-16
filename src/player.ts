@@ -260,6 +260,8 @@ export interface TournamentDetail {
     watchPath: string;
     /** Player count reported for this listing. */
     players: number;
+    /** Assigned teams with a connected controller and acknowledged setup. Organizer only. */
+    readyTeams?: number;
     /** Current simulation phase (lobby, running or paused). */
     phase: MatchPhase;
     /** Match points by team, including flag captures and points for jailing the entire opposing roster. */

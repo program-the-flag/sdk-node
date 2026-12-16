@@ -251,7 +251,11 @@ test("runner distinguishes reconnects from new fixtures and sends neutral decisi
       peer.on("message", data => {
         const command = JSON.parse(data);
         sent.push([command.tick, command.sequence, command.payload.inputs]);
-        if (command.tick === 14 || command.tick === 24) peer.close();
+        if (command.tick === 24) {
+          // No peer close. The runner must resume polling after this late input.
+          send(peer, "error", { code: "match_finished", message: "result is final",
+            relatedSequence: command.sequence, recoverable: true });
+        } else if (command.tick === 14) peer.close();
       });
       const units = Array.from({ length: sizes[index] }, (_, i) => ({ id: "red-runner-" + (i + 1), teamId: "red" }));
       // Reconnect mid-match, then join a new fixture already in progress.

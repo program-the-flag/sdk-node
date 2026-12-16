@@ -1972,6 +1972,7 @@ export interface TournamentDetail {
         index: number;
         watchPath: string;
         players: number;
+        readyTeams?: number;
         phase: MatchPhase;
         scores: StateSnapshot["scores"] | null;
         clock: {
@@ -2006,6 +2007,7 @@ export interface TournamentDetail {
 | `liveFixtures.index` | Zero-based fixture index within its stage. |
 | `liveFixtures.watchPath` | Browser path to the spectator view when viewing is available. |
 | `liveFixtures.players` | Player count reported for this listing. |
+| `liveFixtures.readyTeams` | Assigned teams with a connected controller and acknowledged setup. Organizer only. |
 | `liveFixtures.phase` | Current simulation phase (lobby, running or paused). |
 | `liveFixtures.scores` | Match points by team, including flag captures and points for jailing the entire opposing roster. |
 | `liveFixtures.clock` | Official fixture clock, when available. |

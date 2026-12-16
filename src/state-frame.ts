@@ -6,6 +6,7 @@ const KEYFRAME = 1;
 const DYNAMIC = 2;
 const MAX_TEAMS = 8;
 const MAX_UNITS = 200;
+const LOCAL_MAX_UNITS = 400;
 const MAX_FLAGS = 32;
 const MAX_FRAME_BYTES = 512 * 1024;
 
@@ -26,11 +27,16 @@ export interface DecodedStateFrame {
 export class StateFrameDecoder {
   private baseline: { version: number; index: StateIndex } | null = null;
   private latestVersion = 0;
+  private readonly maxUnits: number;
+
+  constructor(localPractice = false) {
+    this.maxUnits = localPractice ? LOCAL_MAX_UNITS : MAX_UNITS;
+  }
 
   decode(data: ArrayBuffer): DecodedStateFrame | null {
     if (data.byteLength > MAX_FRAME_BYTES) invalid("frame size");
     const frame = tuple(decode(new Uint8Array(data), {
-      maxArrayLength: MAX_UNITS,
+      maxArrayLength: this.maxUnits,
       maxMapLength: 0,
       maxStrLength: 256,
       maxBinLength: 0,
@@ -56,7 +62,7 @@ export class StateFrameDecoder {
         lastProcessedSequence: lastSequence === null ? null : integer(lastSequence),
       };
     });
-    const unitRows = array(frame[9], MAX_UNITS);
+    const unitRows = array(frame[9], this.maxUnits);
     const flagRows = array(frame[10], MAX_FLAGS);
     const units = unitRows.map((rawUnit) => {
       const [x, y, vx, vy, rotation, angularVelocity, jailed, carried, locked] = tuple(rawUnit, 9);
@@ -84,7 +90,7 @@ export class StateFrameDecoder {
     if (scores.length !== teams.length) invalid("team row count");
 
     const index = kind === KEYFRAME
-      ? parseIndex(rawIndex)
+      ? parseIndex(rawIndex, this.maxUnits)
       : this.baseline?.version === baseVersion ? this.baseline.index : null;
     if (!index) return null;
     if (teams.length !== index.teams.length || units.length !== index.units.length || flags.length !== index.flags.length) {
@@ -116,10 +122,10 @@ export class StateFrameDecoder {
   }
 }
 
-function parseIndex(value: unknown): StateIndex {
+function parseIndex(value: unknown, maxUnits: number): StateIndex {
   const [teamIds, unitIds, flagIds] = tuple(value, 3);
   const teams = array(teamIds, MAX_TEAMS).map(identifier);
-  const units = array(unitIds, MAX_UNITS).map((value) => {
+  const units = array(unitIds, maxUnits).map((value) => {
     const [id, teamId, archetypeId] = tuple(value, 3).map(identifier);
     return { id: id!, teamId: teamId!, archetypeId: archetypeId! };
   });
