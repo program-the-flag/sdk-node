@@ -15,13 +15,16 @@ export function parseServerMessage(text: string, acceptMatchResult = false): Env
   const payload = envelope.payload;
   switch (envelope.type) {
     case "match_result":
-      if (!Array.isArray(payload.teams) || payload.teams.length < 2 || payload.teams.length > 8 ||
+      if ((payload.decision !== undefined && (typeof payload.decision !== "string" ||
+          !["score", "sudden_death", "pickups", "random", "draw"].includes(payload.decision))) ||
+          !Array.isArray(payload.teams) || payload.teams.length < 2 || payload.teams.length > 8 ||
           !payload.teams.every(team => record(team) && typeof team.id === "string" &&
             typeof team.name === "string" && typeof team.color === "string" && /^#[a-f0-9]{6}$/i.test(team.color) && integer(team.score) && team.score <= 0xffffffff) ||
           !(payload.winner === null || payload.teams.some(team => team.id === payload.winner)) ||
           !(payload.tournament === null || (record(payload.tournament) && typeof payload.tournament.title === "string" && typeof payload.tournament.bracketPath === "string"))) {
         throw new Error("invalid match result");
       }
+      normalizePickups(payload.teams);
       break;
     case "welcome":
       if (typeof payload.connectionId !== "string" || payload.connectionId.length === 0 ||
@@ -45,6 +48,12 @@ export function parseServerMessage(text: string, acceptMatchResult = false): Env
           !Array.isArray(payload.units) || !Array.isArray(payload.flags)) {
         throw new Error("invalid state snapshot");
       }
+      payload.clock ??= null;
+      if (payload.clock !== null && (!record(payload.clock) || typeof payload.clock.overtime !== "boolean" ||
+          !integer(payload.clock.secondsRemaining) || payload.clock.secondsRemaining > 0xffffffff)) {
+        throw new Error("invalid match clock");
+      }
+      normalizePickups(payload.scores);
       break;
     case "game_event":
       if (!integer(payload.eventId, 1) || typeof payload.kind !== "string" || typeof payload.message !== "string") {
@@ -85,6 +94,14 @@ export function parseServerError(payload: Record<string, unknown>): ServerError 
     throw new Error("invalid server error");
   }
   return { code, message, fieldPath, relatedSequence, recoverable };
+}
+
+function normalizePickups(scores: unknown[]): void {
+  for (const score of scores) {
+    if (!record(score)) throw new Error("invalid team score");
+    if (score.flagPickups === undefined) score.flagPickups = 0;
+    if (!integer(score.flagPickups) || score.flagPickups > 0xffffffff) throw new Error("invalid flag pickups");
+  }
 }
 
 function record(value: unknown): value is Record<string, unknown> {

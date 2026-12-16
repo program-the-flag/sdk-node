@@ -31,13 +31,13 @@ const listener = await listenLocalPractice(bot, { origin });
 console.log("Pairing code: " + listener.code);
 
 // Keep the one-use code in the fragment so it stays out of HTTP requests.
-const url = origin + "/how-to-play.html#demo?node=" + listener.code;
+const url = origin + "/documentation.html#demo?node=" + listener.code;
 const browser = process.env.PTF_DEMO_BROWSER;
 const [command, ...args] = browser ? [browser] : process.platform === "win32"
   ? ["rundll32.exe", "url.dll,FileProtocolHandler"]
   : [process.platform === "darwin" ? "open" : "xdg-open"];
 const opener = spawn(command, [...args, url], { stdio: "inherit" });
-const fallback = () => console.log("Open " + origin + "/how-to-play.html#demo and choose Connect manually.");
+const fallback = () => console.log("Open " + origin + "/documentation.html#demo and choose Connect manually.");
 opener.on("error", fallback);
 opener.on("exit", code => { if (code !== 0) fallback(); });
 opener.unref();

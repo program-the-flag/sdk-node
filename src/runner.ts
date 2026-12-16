@@ -150,11 +150,16 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       lastTick = tick;
     };
     const closed = new Promise<void>(resolve => { client.onClose = resolve; });
+    let completed = false;
+    const finished = () => {
+      completed = true;
+      client.close();
+    };
+    if (!local && role !== "practice") client.onMatchResult = finished;
     client.onError = error => {
-      // A late input can cross the official result. Re-probe the same team
-      // endpoint even when the previous fixture has not closed its socket yet.
-      if (tournament && error.details.recoverable && error.details.code === "match_finished") {
-        client.close();
+      // The final input may reach the server before it publishes match_result.
+      if (!local && role !== "practice" && error.details.recoverable && error.details.code === "match_finished") {
+        finished();
         return;
       }
       if (error.details.code === "rate_limited") {
@@ -183,8 +188,9 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       await wait();
       continue;
     }
-    status("disconnected");
     if (failure && (!("kind" in failure) || failure.kind !== "transport")) throw failure;
+    if (completed && !tournament) { status("complete"); return; }
+    status("disconnected");
     if (local) return;
     if (!tournament && ++retries >= 5) throw new Error("Controller disconnected repeatedly");
     if (tournament) retries = 0;

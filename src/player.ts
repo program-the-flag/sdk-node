@@ -131,6 +131,8 @@ export interface Participation {
   matchId: string | null;
   /** Winning team ID, or null until a champion is determined. */
   champion: string | null;
+  /** Inclusive possible places, equal when settled. Null outside a full placement draw. */
+  positions?: [number, number] | null;
   /** Fixture results returned for this entrant. */
   results: Fixture[];
 }
@@ -140,6 +142,8 @@ export interface Fixture {
   teams: string[];
   /** Winning team ID, or null until the result is decided. */
   winner: string | null;
+  /** Recorded result method for a completed match. */
+  decision?: "score" | "sudden_death" | "pickups" | "random" | "draw";
   /** Arena ID identifying the match, when assigned. */
   matchId: string | null;
   /** Match points by team, including flag captures and points for jailing the entire opposing roster. */
@@ -150,6 +154,8 @@ export interface Fixture {
   finishedAtUnixSeconds: number | null;
   /** Whether a replay is available for the fixture. */
   hasReplay: boolean;
+  /** Inclusive bracket range. A lower bound above one identifies a placement match. */
+  positions?: [number, number];
   /** Group index for group-stage fixtures when assigned. */
   group?: number;
   /** Wave index grouping fixtures that play together. */
@@ -192,6 +198,16 @@ export interface Tournament {
   rounds: Fixture[][];
   /** Registration, draw, group and stage advancement state. */
   event: {
+    /** Knockout policy after group play or the opening draw. */
+    format?: "singleElimination" | "fullPlacement";
+    /** Whether placement finals finish before the championship match. */
+    standaloneGrandFinal?: boolean;
+    /** Shared placement map and roster once disclosed. */
+    placementPreset?: Stage;
+    /** Placement geometry and roster. Timing and other simulation rules follow the stage. */
+    resolvedPlacement?: MatchConfig;
+    /** Inclusive range for each team ID in full placement, with equal bounds for final ranks. */
+    positions?: Record<string, [number, number]>;
     /** Whether new entrants can register a team. */
     registrationOpen: boolean;
     /** Whether the organizer must explicitly release the next stage. */
@@ -268,7 +284,7 @@ export interface TournamentDetail {
     scores: StateSnapshot["scores"] | null;
     /** Official fixture clock, when available. */
     clock: {
-      /** Scheduled end of regulation as Unix seconds. */
+      /** Scheduled end of the current period as Unix seconds. */
       endsAtUnixSeconds: number;
       /** Whether this fixture has entered overtime. */
       overtime: boolean;
@@ -289,6 +305,8 @@ export type Access =
     };
 /** Choose a full config or map/settings overrides. Combining both is rejected. */
 export interface MatchSetup {
+  /** Regulation minutes from 1 to 118. Defaults to five. Use zero for untimed play. */
+  timeLimitMinutes?: number;
   /** Reserve an external team for the host before the lobby opens. */
   claimTeam?: Partial<Pick<Reservation, "name">>;
   /** Public visibility or private visibility with the required password. */
@@ -310,6 +328,15 @@ export interface TournamentSetup {
     stages: Stage[];
     /** Whether the organizer must explicitly release the next stage. */
     manualAdvancement?: boolean;
+    /** Select fullPlacement for exact ranks. Omission retains single elimination. */
+    format?: "singleElimination" | "fullPlacement";
+    /** Play the grand final separately in full placement. Defaults to true and is enforced at 50 teams. */
+    standaloneGrandFinal?: boolean;
+    /** Shared placement map and roster, defaulting to 125 × 76 and ten units per team. Only roster may override settings. */
+    placementPreset?: Omit<Stage, "settings"> & {
+      /** Optional replacement roster for both sides. */
+      settings?: Pick<NonNullable<Stage["settings"]>, "roster">;
+    };
   };
   /** Public visibility or private visibility with the required password. */
   access: Access;
@@ -348,6 +375,8 @@ export interface PracticeSetup {
     tournamentId: string;
     /** Zero-based tournament stage index. */
     stage: number;
+    /** Use the shared placement preset after the first placement stage is released. */
+    placement?: boolean;
     /** Zero-based side to rehearse on the preset map. */
     side: number;
   };
@@ -584,7 +613,7 @@ export class PlayerClient {
   ownedTournament(): Promise<Tournament | null> {
     return this.request("GET", `tournament`);
   }
-  /** As organizer, create an event with event.title, four entries in event.stages, optional event.manualAdvancement and access settings. Returns the tournament, including id, config and rounds. */
+  /** As organizer, create an event with event.title, four entries in event.stages, optional event.manualAdvancement, event.format, event.standaloneGrandFinal, event.placementPreset and access settings. Returns the tournament, including id, config and rounds. */
   createTournament(setup: TournamentSetup): Promise<Tournament> {
     return this.request("POST", `tournament`, setup);
   }

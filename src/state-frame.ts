@@ -1,7 +1,6 @@
 import { decode } from "@msgpack/msgpack";
 import type { MatchPhase, StateSnapshot } from "./types.js";
 
-const STATE_FRAME_VERSION = 2;
 const KEYFRAME = 1;
 const DYNAMIC = 2;
 const MAX_TEAMS = 8;
@@ -35,15 +34,15 @@ export class StateFrameDecoder {
 
   decode(data: ArrayBuffer): DecodedStateFrame | null {
     if (data.byteLength > MAX_FRAME_BYTES) invalid("frame size");
-    const frame = tuple(decode(new Uint8Array(data), {
+    const frame = array(decode(new Uint8Array(data), {
       maxArrayLength: this.maxUnits,
       maxMapLength: 0,
       maxStrLength: 256,
       maxBinLength: 0,
       maxExtLength: 0,
-    }), 11);
+    }), 12);
     const [wireVersion, kind, rawVersion, rawBase, rawTick, rawPhase, rawIndex] = frame;
-    if (wireVersion !== STATE_FRAME_VERSION) invalid("frame version");
+    if (!((wireVersion === 2 && frame.length === 11) || (wireVersion === 3 && frame.length === 12))) invalid("frame version");
     const stateVersion = integer(rawVersion, 1);
     const baseVersion = integer(rawBase);
     const tick = integer(rawTick);
@@ -54,6 +53,13 @@ export class StateFrameDecoder {
     }
 
     const scores = array(frame[7], MAX_TEAMS).map((score) => integer(score, 0, 0xffff_ffff));
+    const [rawClock, rawPickups] = wireVersion === 3 ? tuple(frame[11], 2) : [null, scores.map(() => 0)];
+    let clock: StateSnapshot["clock"] = null;
+    if (rawClock !== null) {
+      const [overtime, seconds] = tuple(rawClock, 2);
+      clock = { overtime: boolean(overtime), secondsRemaining: integer(seconds, 0, 0xffff_ffff) };
+    }
+    const pickups = tuple(rawPickups, scores.length).map(n => integer(n, 0, 0xffff_ffff));
     const teams = array(frame[8], MAX_TEAMS).map((rawTeam) => {
       const [connected, connectionId, lastSequence] = tuple(rawTeam, 3);
       return {
@@ -99,7 +105,8 @@ export class StateFrameDecoder {
 
     const snapshot: StateSnapshot = {
       phase,
-      scores: scores.map((score, i) => ({ teamId: index.teams[i]!, score })),
+      clock,
+      scores: scores.map((score, i) => ({ teamId: index.teams[i]!, score, flagPickups: pickups[i]! })),
       teams: teams.map((team, i) => ({ teamId: index.teams[i]!, ...team })),
       units: units.map(({ carried, ...unit }, i) => ({
         ...index.units[i]!,

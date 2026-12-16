@@ -30,6 +30,7 @@ Use `PlayerClient` to sign in and manage games. Use `ProgramTheFlagClient` to re
 - [listenLocalPractice](#listenlocalpractice)
 - [MatchConfig](#matchconfig)
 - [MatchPhase](#matchphase)
+- [MatchResultPayload](#matchresultpayload)
 - [MatchSetup](#matchsetup)
 - [OwnedArena](#ownedarena)
 - [Participation](#participation)
@@ -349,7 +350,7 @@ ownedTournament(): Promise<Tournament | null>;
 
 ### PlayerClient.createTournament
 
-As organizer, create an event with event.title, four entries in event.stages, optional event.manualAdvancement and access settings. Returns the tournament, including id, config and rounds.
+As organizer, create an event with event.title, four entries in event.stages, optional event.manualAdvancement, event.format, event.standaloneGrandFinal, event.placementPreset and access settings. Returns the tournament, including id, config and rounds.
 
 ```ts
 createTournament(setup: TournamentSetup): Promise<Tournament>;
@@ -583,6 +584,16 @@ Called after the server accepts lobby readiness.
 onReady?: () => void;
 ```
 
+### ProgramTheFlagClient.onMatchResult
+
+Receive the final result before a hosted match or tournament fixture closes.
+
+```ts
+onMatchResult?: (result: MatchResultPayload, tick: number) => void;
+```
+
+[MatchResultPayload](#matchresultpayload)
+
 ### ProgramTheFlagClient.onAck
 
 Receive the accepted command sequence and server tick. For inputs, appliedTick is the earliest eligible tick. A newer batch from the same team can supersede the accepted inputs.
@@ -791,9 +802,14 @@ Complete decoded game state at one server tick. Use team IDs to select your own 
 ```ts
 export interface StateSnapshot {
     phase: MatchPhase;
+    clock: {
+        overtime: boolean;
+        secondsRemaining: number;
+    } | null;
     scores: Array<{
         teamId: string;
         score: number;
+        flagPickups: number;
     }>;
     teams: Array<{
         teamId: string;
@@ -809,9 +825,13 @@ export interface StateSnapshot {
 | Field | Meaning |
 | --- | --- |
 | `phase` | Current simulation phase (lobby, running or paused). |
+| `clock` | Period and remaining whole seconds, or null during untimed play. |
+| `clock.overtime` | True during sudden death. |
+| `clock.secondsRemaining` | Whole seconds remaining in the current period, rounded up. |
 | `scores` | Match points by team, including flag captures and points for jailing the entire opposing roster. |
 | `scores.teamId` | Team identifier used in the arena or tournament. |
 | `scores.score` | Number of points scored by the team. |
+| `scores.flagPickups` | All successful steals this match, including repeat steals. |
 | `teams` | Teams participating in this match or fixture. |
 | `teams.teamId` | Team identifier used in the arena or tournament. |
 | `teams.controllerConnected` | Whether a controller is connected to this team. |
@@ -1164,11 +1184,13 @@ Two teams' scheduled game, score and replay availability.
 export interface Fixture {
     teams: string[];
     winner: string | null;
+    decision?: "score" | "sudden_death" | "pickups" | "random" | "draw";
     matchId: string | null;
     scores: StateSnapshot["scores"] | null;
     startedAtUnixSeconds: number | null;
     finishedAtUnixSeconds: number | null;
     hasReplay: boolean;
+    positions?: [number, number];
     group?: number;
     wave?: number;
 }
@@ -1178,11 +1200,13 @@ export interface Fixture {
 | --- | --- |
 | `teams` | Team IDs assigned to this fixture. |
 | `winner` | Winning team ID, or null until the result is decided. |
+| `decision` | Recorded result method for a completed match. |
 | `matchId` | Arena ID identifying the match, when assigned. |
 | `scores` | Match points by team, including flag captures and points for jailing the entire opposing roster. |
 | `startedAtUnixSeconds` | Fixture start time as Unix seconds, or null before starting. |
 | `finishedAtUnixSeconds` | Fixture finish time as Unix seconds, or null before finishing. |
 | `hasReplay` | Whether a replay is available for the fixture. |
+| `positions` | Inclusive bracket range. A lower bound above one identifies a placement match. |
 | `group` | Group index for group-stage fixtures when assigned. |
 | `wave` | Wave index grouping fixtures that play together. |
 
@@ -1489,12 +1513,51 @@ Simulation lifecycle controlling when setup, movement and host commands are acce
 export type MatchPhase = "lobby" | "running" | "paused";
 ```
 
+## MatchResultPayload
+
+Final score and outcome of a completed hosted match or fixture.
+
+```ts
+export interface MatchResultPayload {
+    decision?: "score" | "sudden_death" | "pickups" | "random" | "draw";
+    winner: string | null;
+    teams: Array<{
+        id: string;
+        name: string;
+        color: string;
+        score: number;
+        flagPickups: number;
+    }>;
+    tournament: {
+        title: string;
+        stageName?: string;
+        bracketPath: string;
+    } | null;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `decision` | How the server resolved the match. |
+| `winner` | Winning team ID, or null for a draw. |
+| `teams` | Final scores and successful steals, in field order. |
+| `teams.id` | Team identifier. |
+| `teams.name` | Final display name. |
+| `teams.color` | Team color in hexadecimal. |
+| `teams.score` | Final points. |
+| `teams.flagPickups` | Total successful flag pickups. |
+| `tournament` | Bracket destination for a tournament fixture. |
+| `tournament.title` | Tournament title. |
+| `tournament.stageName` | Stage in the tournament bracket. |
+| `tournament.bracketPath` | Relative link to the fixture. |
+
 ## MatchSetup
 
 Choose a full config or map/settings overrides. Combining both is rejected.
 
 ```ts
 export interface MatchSetup {
+    timeLimitMinutes?: number;
     claimTeam?: Partial<Pick<Reservation, "name">>;
     access: Access;
     config?: MatchConfig;
@@ -1505,6 +1568,7 @@ export interface MatchSetup {
 
 | Field | Meaning |
 | --- | --- |
+| `timeLimitMinutes` | Regulation minutes from 1 to 118. Defaults to five. Use zero for untimed play. |
 | `claimTeam` | Reserve an external team for the host before the lobby opens. |
 | `access` | Public visibility or private visibility with the required password. |
 | `config` | Configuration used to create or describe the match or tournament. |
@@ -1562,6 +1626,7 @@ export interface Participation {
     status: "waiting" | "playable" | "eliminated" | "complete";
     matchId: string | null;
     champion: string | null;
+    positions?: [number, number] | null;
     results: Fixture[];
 }
 ```
@@ -1572,6 +1637,7 @@ export interface Participation {
 | `status` | Entrant's progress through waiting, playable, eliminated or complete. |
 | `matchId` | Arena ID identifying the match, when assigned. |
 | `champion` | Winning team ID, or null until a champion is determined. |
+| `positions` | Inclusive possible places, equal when settled. Null outside a full placement draw. |
 | `results` | Fixture results returned for this entrant. |
 
 [Fixture](#fixture)
@@ -1654,6 +1720,7 @@ export interface PracticeSetup {
     preset?: {
         tournamentId: string;
         stage: number;
+        placement?: boolean;
         side: number;
     };
 }
@@ -1667,6 +1734,7 @@ export interface PracticeSetup {
 | `preset` | Optional released event stage and side to rehearse using its fixed settings. |
 | `preset.tournamentId` | Tournament providing the released practice preset. |
 | `preset.stage` | Zero-based tournament stage index. |
+| `preset.placement` | Use the shared placement preset after the first placement stage is released. |
 | `preset.side` | Zero-based side to rehearse on the preset map. |
 
 ## PracticeUnitStats
@@ -1908,6 +1976,11 @@ export interface Tournament {
     };
     rounds: Fixture[][];
     event: {
+        format?: "singleElimination" | "fullPlacement";
+        standaloneGrandFinal?: boolean;
+        placementPreset?: Stage;
+        resolvedPlacement?: MatchConfig;
+        positions?: Record<string, [number, number]>;
         registrationOpen: boolean;
         manualAdvancement: boolean;
         pendingStage: number | null;
@@ -1930,6 +2003,11 @@ export interface Tournament {
 | `config.stages` | Ordered stage definitions. |
 | `rounds` | Fixtures grouped by stage. Use the stage and fixture indices for organizer commands. |
 | `event` | Registration, draw, group and stage advancement state. |
+| `event.format` | Knockout policy after group play or the opening draw. |
+| `event.standaloneGrandFinal` | Whether placement finals finish before the championship match. |
+| `event.placementPreset` | Shared placement map and roster once disclosed. |
+| `event.resolvedPlacement` | Placement geometry and roster. Timing and other simulation rules follow the stage. |
+| `event.positions` | Inclusive range for each team ID in full placement, with equal bounds for final ranks. |
 | `event.registrationOpen` | Whether new entrants can register a team. |
 | `event.manualAdvancement` | Whether the organizer must explicitly release the next stage. |
 | `event.pendingStage` | Next stage awaiting manual release, or null if none is pending. |
@@ -2011,7 +2089,7 @@ export interface TournamentDetail {
 | `liveFixtures.phase` | Current simulation phase (lobby, running or paused). |
 | `liveFixtures.scores` | Match points by team, including flag captures and points for jailing the entire opposing roster. |
 | `liveFixtures.clock` | Official fixture clock, when available. |
-| `liveFixtures.clock.endsAtUnixSeconds` | Scheduled end of regulation as Unix seconds. |
+| `liveFixtures.clock.endsAtUnixSeconds` | Scheduled end of the current period as Unix seconds. |
 | `liveFixtures.clock.overtime` | Whether this fixture has entered overtime. |
 
 [Tournament](#tournament) · [TournamentTeam](#tournamentteam) · [MatchPhase](#matchphase) · [StateSnapshot](#statesnapshot)
@@ -2026,6 +2104,11 @@ export interface TournamentSetup {
         title: string;
         stages: Stage[];
         manualAdvancement?: boolean;
+        format?: "singleElimination" | "fullPlacement";
+        standaloneGrandFinal?: boolean;
+        placementPreset?: Omit<Stage, "settings"> & {
+            settings?: Pick<NonNullable<Stage["settings"]>, "roster">;
+        };
     };
     access: Access;
 }
@@ -2037,6 +2120,10 @@ export interface TournamentSetup {
 | `event.title` | Display title of the tournament. |
 | `event.stages` | Ordered stage definitions. |
 | `event.manualAdvancement` | Whether the organizer must explicitly release the next stage. |
+| `event.format` | Select fullPlacement for exact ranks. Omission retains single elimination. |
+| `event.standaloneGrandFinal` | Play the grand final separately in full placement. Defaults to true and is enforced at 50 teams. |
+| `event.placementPreset` | Shared placement map and roster, defaulting to 125 × 76 and ten units per team. Only roster may override settings. |
+| `event.placementPreset.settings` | Optional replacement roster for both sides. |
 | `access` | Public visibility or private visibility with the required password. |
 
 [Stage](#stage) · [Access](#access)

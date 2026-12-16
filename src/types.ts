@@ -278,12 +278,21 @@ export interface FlagState {
 export interface StateSnapshot {
   /** Current simulation phase (lobby, running or paused). */
   phase: MatchPhase;
+  /** Period and remaining whole seconds, or null during untimed play. */
+  clock: {
+    /** True during sudden death. */
+    overtime: boolean;
+    /** Whole seconds remaining in the current period, rounded up. */
+    secondsRemaining: number;
+  } | null;
   /** Match points by team, including flag captures and points for jailing the entire opposing roster. */
   scores: Array<{
     /** Team identifier used in the arena or tournament. */
     teamId: string;
     /** Number of points scored by the team. */
     score: number;
+    /** All successful steals this match, including repeat steals. */
+    flagPickups: number;
   }>;
   /** Teams participating in this match or fixture. */
   teams: Array<{
@@ -346,6 +355,36 @@ export interface AckPayload {
 export interface PongPayload {
   /** Correlation value sent by ping and echoed unchanged by pong. */
   nonce: string;
+}
+
+/** Final score and outcome of a completed hosted match or fixture. */
+export interface MatchResultPayload {
+  /** How the server resolved the match. */
+  decision?: "score" | "sudden_death" | "pickups" | "random" | "draw";
+  /** Winning team ID, or null for a draw. */
+  winner: string | null;
+  /** Final scores and successful steals, in field order. */
+  teams: Array<{
+    /** Team identifier. */
+    id: string;
+    /** Final display name. */
+    name: string;
+    /** Team color in hexadecimal. */
+    color: string;
+    /** Final points. */
+    score: number;
+    /** Total successful flag pickups. */
+    flagPickups: number;
+  }>;
+  /** Bracket destination for a tournament fixture. */
+  tournament: {
+    /** Tournament title. */
+    title: string;
+    /** Stage in the tournament bracket. */
+    stageName?: string;
+    /** Relative link to the fixture. */
+    bracketPath: string;
+  } | null;
 }
 
 /** Start, update or end of a score countdown. Request score breaks at connection time. */

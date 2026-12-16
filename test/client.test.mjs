@@ -50,6 +50,17 @@ test("the decoder preserves its baseline after an invalid jail lock", () => {
   assert.equal(unlocked.jailLocked, false);
 });
 
+test("overtime keyframes and dynamic frames update the clock and pickup totals", () => {
+  const decoder = new StateFrameDecoder();
+  const read = key => decoder.decode(arrayBuffer(Buffer.from(stateFrames[key], "hex"))).snapshot;
+  const first = read("overtime");
+  assert.deepEqual(first.clock, { overtime: true, secondsRemaining: 90 });
+  assert.deepEqual(first.scores.map(s => s.flagPickups), [4, 3]);
+  const next = read("overtimeDynamic");
+  assert.equal(next.clock.secondsRemaining, 89);
+  assert.equal(next.scores[1].flagPickups, 4);
+});
+
 test("the shared binary fixture decodes independently for each session", () => {
   const decoder = new StateFrameDecoder();
   assert.equal(decoder.decode(arrayBuffer(dynamic)), null);
@@ -119,7 +130,8 @@ async function wireFixture(t, role = "controller") {
     assert.deepEqual(Object.fromEntries(url.searchParams), {
       asymmetricMaps: "1",
       diagonalJails: "1",
-      ...(role === "controller" ? { connectionMetrics: "1" } : {}),
+      stateFrame: "3",
+      ...(role === "controller" ? { connectionMetrics: "1", matchResult: "1" } : {}),
     });
     const [message] = await once(peer, "message");
     const envelope = JSON.parse(message);
@@ -227,6 +239,37 @@ for (const local of [false, true]) {
       assert.deepEqual(JSON.parse((await received)[0]).payload.inputs, [row]);
     });
 }
+
+test("normal runners retry a disconnect, finish on a result or late input, and reject revoked keys", { timeout: 9000 }, async t => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  t.after(() => {
+    for (const peer of server.clients) peer.terminate();
+    server.close();
+  });
+  const env = { PTF_URL: `ws://127.0.0.1:${server.address().port}`, PTF_ROLE: "controller",
+    PTF_CREDENTIAL: "fixture", PTF_TEAM_ID: "red" };
+  const play = () => runBot({ inputs: () => [] }, env);
+  let attempts = 0;
+  server.on("connection", peer => peer.once("message", () => {
+    welcome(peer);
+    switch (++attempts) {
+      case 1: peer.close(); break;
+      case 2:
+        send(peer, "match_result", { decision: "draw", winner: null, tournament: null,
+          teams: ["red", "blue"].map(id => ({ id, name: id, color: "#123456", score: 0, flagPickups: 1 })) });
+        peer.close();
+        break;
+      case 3: send(peer, "error", { code: "match_finished", message: "result is final", recoverable: true }); break;
+      default: send(peer, "error", { code: "credential_revoked", message: "revoked", recoverable: false });
+    }
+  }));
+  await play();
+  assert.equal(attempts, 2);
+  await play();
+  assert.equal(attempts, 3);
+  await assert.rejects(play(), ProtocolError);
+});
 
 test("runner distinguishes reconnects from new fixtures and sends neutral decisions", { timeout: 15_000 }, async () => {
   const sizes = [2, 2, 8];

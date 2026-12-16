@@ -7,6 +7,7 @@ import type {
   Envelope,
   GameEvent,
   MatchConfig,
+  MatchResultPayload,
   PongPayload,
   ScoreBreakPayload,
   ServerError,
@@ -142,6 +143,8 @@ export class ProgramTheFlagClient {
   onEvent?: (event: GameEvent, tick: number) => void;
   /** Called after the server accepts lobby readiness. */
   onReady?: () => void;
+  /** Receive the final result before a hosted match or tournament fixture closes. */
+  onMatchResult?: (result: MatchResultPayload, tick: number) => void;
   /** Receive the accepted command sequence and server tick. For inputs, appliedTick is the earliest eligible tick. A newer batch from the same team can supersede the accepted inputs. */
   onAck?: (ack: AckPayload, tick: number) => void;
   /** Receive the echoed ping nonce and server tick. */
@@ -196,8 +199,12 @@ export class ProgramTheFlagClient {
       const protocols = scoreBreaks ? ["ptf-score-break-v2"] : [];
       const url = new URL(this.url);
       url.searchParams.set("asymmetricMaps", "1");
+      url.searchParams.set("stateFrame", "3");
       url.searchParams.set("diagonalJails", "1");
-      if (this.role === "controller") url.searchParams.set("connectionMetrics", "1");
+      if (this.role === "controller") {
+        url.searchParams.set("connectionMetrics", "1");
+        url.searchParams.set("matchResult", "1");
+      }
       socket = new NodeWebSocket(url.href, { headers: handshakeHeaders, protocols });
     } catch (cause) {
       const error = new ClientError("transport", "could not open WebSocket", cause);
@@ -418,7 +425,7 @@ export class ProgramTheFlagClient {
       return;
     }
     if (typeof data !== "string") throw new Error("unexpected WebSocket message");
-    const envelope = parseServerMessage(data);
+    const envelope = parseServerMessage(data, this.role === "controller");
     if (!attempt.welcomed && envelope.type !== "welcome" && envelope.type !== "error") {
       throw new Error("server message arrived before welcome");
     }
@@ -441,6 +448,9 @@ export class ProgramTheFlagClient {
         if (this.role === "controller" && envelope.payload.connectionMetrics === true) attempt.metrics = new ConnectionMetrics();
         clearTimeout(attempt.timer);
         attempt.resolve();
+        break;
+      case "match_result":
+        this.invoke(() => this.onMatchResult?.(envelope.payload as unknown as MatchResultPayload, envelope.tick));
         break;
       case "match_config": {
         attempt.ownedUnits?.clear();
