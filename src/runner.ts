@@ -39,8 +39,8 @@ export interface BotStrategy {
   inputs(state: StateSnapshot, context: BotContext): UnitInput[];
 }
 
-function status(event: string): void {
-  console.log("PTF_STATUS " + JSON.stringify({ version: 1, event }));
+function status(event: string, scores?: number[]): void {
+  console.log("PTF_STATUS " + JSON.stringify({ version: 1, event, scores }));
 }
 
 const wait = () => new Promise(resolve => setTimeout(resolve, 2000));
@@ -106,8 +106,12 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
     let interval = 1;
     let inputPeriod = 0, nextInput = 0;
     let lastScore: string | undefined;
+    let lastPhase: string | undefined;
     let lastTick = -Infinity;
     let failure: ClientError | ProtocolError | undefined;
+    let completed = false;
+    let finalScores: number[] | undefined;
+    let resultTimeout: ReturnType<typeof setTimeout> | undefined;
     client.lobbySetup = state => {
       // The lobby can arrive before, after or without a match_reset event.
       if (previousTick !== undefined) resetMatch(0);
@@ -128,16 +132,21 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
     };
     client.onReady = () => status("ready");
     client.onSnapshot = (state, tick) => {
+      if (completed) return;
       // A new connection can join a later fixture already in progress.
       if (firstSnapshot && previousTick !== undefined && tick < previousTick) resetMatch(tick);
       firstSnapshot = false;
       if (state.phase !== "lobby") previousTick = tick;
-      if (state.phase !== "running") { lastTick = -Infinity; return; }
-      if (env.PTF_MATCH_SECONDS) {
+      if (env.PTF_MATCH_SESSION && lastPhase !== state.phase) {
+        console.log("PTF_STATUS " + JSON.stringify({ version: 1, event: "phase", phase: state.phase, teamName: team.teamName }));
+        lastPhase = state.phase;
+      }
+      if (env.PTF_MATCH_SESSION || (env.PTF_MATCH_SECONDS && state.phase === "running")) {
         const score = JSON.stringify(state.scores);
         if (score !== lastScore) console.log("PTF_STATUS " + JSON.stringify({ version: 1, event: "score", scores: state.scores }));
         lastScore = score;
       }
+      if (state.phase !== "running") { lastTick = -Infinity; return; }
       if (tick >= lastTick && tick - lastTick < interval) return;
       const now = performance.now();
       if (!local && !tournament && role !== "practice" && now < nextInput) return;
@@ -150,16 +159,19 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       lastTick = tick;
     };
     const closed = new Promise<void>(resolve => { client.onClose = resolve; });
-    let completed = false;
-    const finished = () => {
+    if (!local && role !== "practice") client.onMatchResult = result => {
+      finalScores = result.teams.map(team => team.score);
       completed = true;
       client.close();
     };
-    if (!local && role !== "practice") client.onMatchResult = finished;
     client.onError = error => {
       // The final input may reach the server before it publishes match_result.
       if (!local && role !== "practice" && error.details.recoverable && error.details.code === "match_finished") {
-        finished();
+        if (!completed) {
+          completed = true;
+          if (tournament) client.close();
+          else resultTimeout = setTimeout(() => client.close(), 2000);
+        }
         return;
       }
       if (error.details.code === "rate_limited") {
@@ -187,9 +199,11 @@ async function play(strategy: BotStrategy, env: BotEnvironment): Promise<void> {
       if (retries++ >= 5) throw error;
       await wait();
       continue;
+    } finally {
+      clearTimeout(resultTimeout);
     }
     if (failure && (!("kind" in failure) || failure.kind !== "transport")) throw failure;
-    if (completed && !tournament) { status("complete"); return; }
+    if (completed && !tournament) { status("complete", finalScores); return; }
     status("disconnected");
     if (local) return;
     if (!tournament && ++retries >= 5) throw new Error("Controller disconnected repeatedly");

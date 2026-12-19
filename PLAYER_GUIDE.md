@@ -75,7 +75,7 @@ Every playable segment needs an input batch. To hold position, return a command 
 
 Read the first **FAIL** in each section, then choose **View test logs** for exceptions. **SKIP** means a prerequisite failed. A **WARN** identifies something the test could not exercise. Edit the strategy, then choose **Run again**.
 
-When following a tournament in the terminal, choose **Test and follow tournament** to launch automatically after a pass. You can retry, skip the test or cancel. Testing happens before a new key is issued or an existing one replaced. The `tournament join` and `enter` commands skip this menu, so run the test separately when scripting.
+For events without hosted pre-flight, choose **Test and follow tournament** to launch automatically after a pass. You can retry, skip the test or cancel. Testing happens before a new key is issued or an existing one replaced. The `tournament join` and `enter` commands skip this menu, so run the test separately when scripting.
 
 ## Practice exercises
 
@@ -114,17 +114,52 @@ Run these commands from the standalone SDK checkout. For a local game, set `PTF_
 | Java | Java 21 | `./gradlew practice` | `./gradlew match host` | `./gradlew match join LOBBY_ID` |
 | Rust | `cargo fetch --locked` | `cargo run --locked --bin ptf -- practice` | `cargo run --locked --bin ptf -- match host` | `cargo run --locked --bin ptf -- match join LOBBY_ID` |
 
-Already reserved a team in Games? Open **Your team → SDK**. **Direct command** starts your controller using the browser key. **Interactive terminal** opens the player menu. Run the command from your SDK folder, check the server in **Profiles** (6), then press **4** for **Matches**. Sign in with the same account if prompted. Select **Connect bot** for your match and team, then press Enter. This keeps the browser key valid. Use **Logs** to restart after edits, `o` to watch and `q` to disconnect.
+Already reserved a team in Games? Open **Your team** and choose **SDK CLI → Copy launch command**. This browser remembers the last method you selected. Use **All methods** to switch. Run it in the displayed SDK folder. The command starts your editable bot without a second sign-in. Leave it running and select **Watch match** when the browser shows your bot is ready. Keep the code private. It works once for up to five minutes, within the original reservation deadline. Automatic CPU matches require readiness within two minutes. If the terminal closes, copy a fresh command. The terminal keeps its team key in memory for the session.
+
+Choose **AI agent** to copy a prompt for your coding agent. It runs `match connect --prompt`. When the SDK asks for **Match launch code**, paste the separate one-time code directly into the terminal. If you cannot type in your agent’s terminal, run the same command yourself. Keep the code out of chat and command arguments.
+
+**Manual curl** exchanges a code for your custom WebSocket client’s credentials. You can also expand **Environment and team key** in the tab where you joined.
+
+In **Bot file**, enter the path from your SDK checkout, including `bot/`. You can copy the starter to a new file without changing the original. **Remember this file** saves your choice per SDK in this browser. Use a real file inside `bot/`, including subfolders. Symbolic links are unsupported.
+
+| SDK | Example path | Strategy |
+| --- | --- | --- |
+| Node.js | `bot/attack.mjs` | Export `inputs` and optionally `setup` and `onReset`. |
+| Java | `bot/Attack.java` | Use a class named `Attack` implementing `BotRunner.Strategy`, with a no-argument constructor and no package declaration. |
+| Rust | `bot/attack.rs` | Define `pub struct Bot;` and implement `Strategy` for it. |
+
+The browser adds `--bot` for a custom file. For example, `npm run match -- connect CODE --bot bot/attack.mjs`. The match terminal shows your team, active file, score and recent output. Use the arrow keys to scroll through the logs.
+
+- **R** rebuilds the active file after edits or retries a crashed bot.
+- **B** lists local strategies in this SDK. Pick one with the arrow keys and Enter, or cancel with Esc. Switching here only changes this session.
+- **W** opens the spectator view. Use the same signed-in browser for private matches.
+- **Q** disconnects and exits. You keep your team while the reservation is valid. In a running automatic CPU match, reconnect within two minutes.
+
+A failed build leaves the active bot playing. A successful replacement starts with fresh strategy state on the same team. If the match is already running, the new bot starts receiving game state immediately.
+
+| SDK | Example launch with a one-time code |
+| --- | --- |
+| Node.js | `npm run match -- connect CODE` |
+| Java | `./gradlew match connect CODE` |
+| Rust | `cargo run --locked --bin ptf -- match connect CODE` |
+
+Use the full copied command, including `--origin` for local or self-hosted sites. On Windows choose PowerShell for the correct launcher. If your SDK does not recognize `match connect`, update the SDK or choose **All methods → SDK TUI** for the SDK player menu. To use the menu, run its command from your SDK folder, check the server in **Profiles** (6), then press **4** for **Matches**. Sign in with the same account if prompted. Select **Connect bot** for your match and team, then press Enter. This keeps the browser key valid. Use **Logs** to restart after edits, `o` to watch and `q` to disconnect.
 
 Joining assigns the first available external team. Supply a team name or use the default, such as **Name 482731**. Your bot receives the assigned ID in its controller grant.
 
 Each match requires unique team names. **Night Owls** and **night  owls** count as the same name, even with extra spaces. If you see `team_name_taken`, edit the name or clear the field for an automatic name.
 
+The browser remembers your last chosen name for new matches and tournaments. With a saved name, **Join match** opens **Connect your bot** directly for public matches. Private matches ask for the password first. If your name is taken, enter another or clear the field for a generated name this time. The full lobby ID is under **SDK TUI**.
+
+In **Connect your bot**, choose the pencil beside the name while your bot is disconnected in the lobby. Save the change and use your existing launch command if it is still valid, or press **R** in an open match terminal to reconnect. Your terminal profile has its own preference.
+
 New profiles start without a team name. **Profiles → Set default team name** saves the name you enter, including **Player**. To return to automatic names for matches and Quick Play, clear the field with Ctrl+U and press Enter.
 
-Use the full lobby ID or the unique eight-character ID shown in Games. The join command reserves an available external team, signals ready, and waits for the host. For a new match, rerun with its ID. Set `PTF_TEAM_NAME` for a custom team name and `PTF_MATCH_PASSWORD` if required. If already reserved, copy the launch command from **Games → Connect your bot**. Use `--replace` only when you intend to revoke the existing key and disconnect its bot.
+A host can choose **Invite & share → Copy player invite link** in the browser match console. Open the link in a browser to review the lobby, or paste it into **Join by link or lobby ID** in the SDK terminal. Confirm **Join match** to reserve a team. Guest links are for spectators only.
 
-Open **Watch your match** or **Watch practice** in your browser with the same account. You can reopen that URL while the arena is live. For a guest, choose **Create a guest link** in the match console, or add `--guest-link` when launching a match. Each guest link admits one viewer. Keep the controller running. Ctrl+C releases arenas created by this command. A timed run uses `PTF_MATCH_SECONDS`.
+For `LOBBY_ID`, use the full ID, a unique eight-character ID or the host’s player invite link in quotes. Choose the same server as the link. The join command reserves an available external team, signals ready, and waits for the host. For a new match, rerun with its ID. Set `PTF_TEAM_NAME` for a custom team name and `PTF_MATCH_PASSWORD` if required. If already reserved, copy the launch command from **Games → Connect your bot**. Use `--replace` only when you intend to revoke the existing key and disconnect its bot.
+
+Open **Watch your match** or **Watch practice** in your browser with the same account. You can reopen that URL while the arena is live. In the browser console, choose **Invite & share → Copy spectator link** for signed-in viewers. For a guest, choose **Create guest link**, then **Copy guest link**, or add `--guest-link` when launching a match. Each guest link admits one viewer and expires after five minutes if unused. Keep the controller running. Ctrl+C releases arenas created by this command. A timed run uses `PTF_MATCH_SECONDS`.
 
 Press Enter to sign in or type `signup` to create an account with a beta key. Browser and terminal sign-in are separate. If the OS credential store is unavailable, sign in again after closing the terminal.
 
@@ -196,7 +231,7 @@ A Practice arena created through the SDK can run headlessly, even if you later o
 
 Use two terminals with different beta accounts. In each SDK checkout set `PTF_SERVER_URL` to the server origin, `PTF_EMAIL` and `PTF_PASSWORD` to that player’s login and `PTF_GAME_PASSWORD` to the same private game password (at least eight characters). Use a secure environment or a hidden prompt for passwords. For Node.js run `npm ci` and `npm run build` first.
 
-Run `host` or `organize` first. In the second terminal set `PTF_GAME_ID` to the printed match or cup ID and run `join` or `enter` respectively. Each host plays too. The private match runs for ten seconds after both teams are ready. The organizer counts `tournament.config.teams`, locks registration at two, prepares the final and waits for `readyTeams` to reach two while its own bot follows the bracket. Keep both terminals open through the result. Each bot reads `maxInputRateHz` and paces its commands.
+Run `host` or `organize` first. In the second terminal set `PTF_GAME_ID` to the printed match or cup ID and run `join` or `enter` respectively. Each host plays too. The private match runs for ten seconds after both teams are ready. The organizer waits for two teams in `tournament.config.teams` and both passes if required, locks registration, prepares the final and waits for `readyTeams` to reach two while its own bot follows the bracket. Keep both terminals open through the result. Each bot reads `maxInputRateHz` and paces its commands.
 
 | SDK and example | Host | Join | Organize | Enter |
 | --- | --- | --- | --- | --- |
@@ -226,6 +261,12 @@ In the local terminal lobby, choose **Assign bot to …** for each external team
 
 See [how the runner follows fixtures](GAME.md#how-do-i-connect-to-subsequent-tournament-matches) for byes, retries, side changes and fresh lobby setup.
 
+New tournaments use **mandatory pre-flight** by default. Start your runner during registration. Follow and restart launch it directly. Keep it open for two private matches and the short wait between them. The second match changes your side, opponent, unit IDs, roster size and input limit. Neither match has a watch page or counts towards the bracket. After **Passed**, leave the runner open through the draw, byes and later stages.
+
+If a check fails, read the step and recovery hint, fix the bot and run the same join command with the same key. **Retest my bot** clears a pass and starts over at A. Replace a key only if you lost it. A replacement before the draw requires a new pass. After the draw your key takes you straight back to official play.
+
+The organizer can wait for everyone or explicitly exclude the listed teams that have yet to pass. At least two teams must pass. By default, the wave waits until every assigned controller is connected and Ready. Review the names before choosing **Start anyway**. This only affects the current start. Health warnings about lost contact, missing inputs or rejected commands never pause play. Check the runner and resume with the same key.
+
 Open **Tournaments**, select your event, register a team and follow it with your selected bot. Keep the terminal open between rounds. Open a live fixture to watch it in the browser or a recorded fixture to review the result and replay. Replace a credential only if you lost your key.
 
 Tournaments use self-registration. The browser’s **Create team** button and `enterEvent` register a team in the same tournament. The browser’s **Get controller credential** button and `tournamentCredential` issue the same type of reusable key.
@@ -243,7 +284,7 @@ Group standings award 3 `points` for a win, 1 for a draw and 0 for a loss. The `
 | Discover | `listTournaments` for active or archived tournaments, `tournament` for bracket detail, `ownedTournament` to resume hosting. Private spectators can use `unlockTournament` and pass the returned grant to `tournament`. |
 | Host | Call `createTournament({event: {title, stages, manualAdvancement, format: "fullPlacement"}, access})`. Use `lockRegistration`, `prepareWave`, `startWave`, and `retryEventFixture`. The host starts each wave and the server records official results. For manual stage advancement, call `advanceStage(id, target)` when the next stage is pending. Wave requests take the zero-based stage and a fixture index from `activeWave`. |
 | Register | Call `enterEvent(id, teamName)` while registration is open. For a private tournament, unlock it and pass the returned grant to registration (Rust uses `enter_event_with_grant`). The same account can retrieve its live fixture and results throughout the tournament. |
-| Connect manually | Poll `participation(id)` for the account's team, completed results, status, and playable match ID. Issue the team key once using the table below or use the details you already saved from the bracket. Keep the same controller details for reconnects, retries, and later fixtures. Request replacement explicitly if the key was lost. |
+| Connect manually | Treat `assignmentKind: "preflight"` as private. Poll `participation(id)` for the account's team, completed results, status, and playable match ID. Issue the team key once using the table below or use the details you already saved from the bracket. Keep the same controller details for reconnects, retries, and later fixtures. Request replacement explicitly if the key was lost. |
 | Follow automatically | `runTournament` waits through byes, connects to the assigned arena, invokes the controller setup for replacement arenas and subsequent fixtures, reports progress, and returns on completion or elimination. `deleteTournament` is the organizer's operation to end and archive a tournament. |
 
 | SDK | First key | Replace a lost key only |

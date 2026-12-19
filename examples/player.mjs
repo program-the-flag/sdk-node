@@ -64,11 +64,11 @@ async function host() {
   }
 }
 
-async function enter(id, name) {
+async function enter(id, name, signal) {
   const { grant } = await api.unlockTournament(id, password);
   await api.enterEvent(id, name, grant);
   await api.runTournament(id, (bot, fixture) => steer(bot, fixture.teamId),
-    { onProgress: state => console.log(state.status) });
+    { signal, onProgress: state => console.log(state.status) });
 }
 
 async function organize() {
@@ -76,22 +76,39 @@ async function organize() {
   const { id } = await api.createTournament({ access, event: { title: "Two-team cup", stages } });
   console.log("Cup", id);
   // Two entrants draw a single final. Only start after both setups are accepted.
+  const abort = new AbortController();
   const draw = async () => {
-    while ((await api.tournament(id)).tournament.config.teams.length < 2) await sleep(500);
+    // Bound both waits and identify the entrants who need attention.
+    let deadline = Date.now() + 120_000;
+    const wait = async (label, rows) => {
+      if (Date.now() >= deadline) throw Error(label + " · " + (rows.map(r => r.name).join(", ") || "waiting for entrants"));
+      await sleep(500);
+    };
+    for (;;) {
+      abort.signal.throwIfAborted();
+      const detail = await api.tournament(id);
+      const pending = detail.preflightRequired ? (detail.controllers ?? detail.tournament.config.teams).filter(c => c.preflight?.status !== "passed") : [];
+      if (detail.tournament.config.teams.length >= 2 && !pending.length) break;
+      await wait("Pre-flight timed out", pending);
+    }
     const { stage, fixtures } = (await api.lockRegistration(id)).activeWave;
     await api.prepareWave(id, stage, fixtures[0]);
+    deadline = Date.now() + 120_000;
     for (;;) {
-      const fixture = (await api.tournament(id)).liveFixtures[0];
+      abort.signal.throwIfAborted();
+      const detail = await api.tournament(id);
+      const fixture = detail.liveFixtures[0];
       if (fixture?.readyTeams == null) {
         await api.deleteTournament(id);
         throw Error("The server did not report fixture readiness. Example cup closed.");
       }
       if (fixture.readyTeams === 2) break;
-      await sleep(500);
+      await wait("Ready timed out", (detail.controllers ?? detail.tournament.config.teams).filter(c => c.lobby !== "ready"));
     }
     await api.startWave(id, stage, fixtures[0]);
   };
-  await Promise.all([enter(id, "Home"), draw()]);
+  try { await Promise.all([enter(id, "Home", abort.signal), draw()]); }
+  finally { abort.abort(); }
 }
 
 switch (process.argv[2]) {

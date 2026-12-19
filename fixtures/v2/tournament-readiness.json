@@ -1,0 +1,70 @@
+{
+  "organizer": [
+    {
+      "path": "registration/lock", "status": 409,
+      "response": {"code":"preflight_incomplete","reviewToken":"draw-1","blockers":[{"teamId":"blue","name":"Owls"},{"teamId":"green","name":"Bears"}]}
+    },
+    {
+      "path": "registration/lock", "body": {"excludeTeamIds":["blue","green"],"reviewToken":"draw-1"},
+      "status": 409, "response": {"code":"draw_changed"}
+    },
+    {
+      "path": "registration/lock", "status": 409,
+      "response": {"code":"preflight_incomplete","reviewToken":"draw-2","blockers":[{"teamId":"green","name":"Bears"}]}
+    },
+    {
+      "path": "registration/lock", "body": {"excludeTeamIds":["green"],"reviewToken":"draw-2"},
+      "status": 200, "response": {"preflightRequired":true}
+    },
+    {
+      "path": "wave/prepare", "body": {"stage":2,"fixture":3},
+      "status": 200, "response": {"activeWave":{"stage":2,"fixtures":[3,4]}}
+    },
+    {
+      "path": "wave/start", "body": {"stage":2,"fixture":3}, "status": 409,
+      "response": {"code":"wave_controllers_not_ready","overrideToken":"start-1","blockers":[{"teamId":"red","name":"Falcons","fixture":4,"matchId":"old","reason":"connected"}]}
+    },
+    {
+      "path": "wave/start", "body": {"stage":2,"fixture":3,"overrideToken":"start-1"},
+      "status": 409, "response": {"code":"wave_changed"}
+    },
+    {
+      "path": "wave/start", "body": {"stage":2,"fixture":3}, "status": 409,
+      "response": {"code":"wave_controllers_not_ready","overrideToken":"start-2","blockers":[{"teamId":"red","name":"Falcons","fixture":4,"matchId":"replacement","reason":"disconnected"}]}
+    },
+    {
+      "path": "wave/start", "body": {"stage":2,"fixture":3,"overrideToken":"start-2"},
+      "status": 200, "response": {"started":true}
+    }
+  ],
+  "entrant": [
+    {"path":"preflight/retry","status":200,"response":{"controllers":[{"teamId":"red","preflight":{"status":"pending"}}]}},
+    {"path":"credential","body":{"replace":false},"status":409,"response":{"code":"credential_already_issued"}},
+    {"path":"credential","body":{"replace":true},"status":200,"response":{"teamId":"red","credential":"new-key","controllerWebsocketPath":"/ws/v2/tournaments/cup/controller"}}
+  ],
+  "expectedProgress": {
+    "follow": [0,1,3,4,5,6,7],
+    "legacy": [0,1,2],
+    "excluded": [0,1,2]
+  },
+  "follow": [
+    {"teamId":"red","status":"playable","matchId":"private-a","assignmentKind":"preflight","preflightRequired":true,"preflight":{"status":"pending"}},
+    {"teamId":"red","status":"waiting","matchId":null,"preflight":{"status":"waiting"},"health":{"status":"Following","ageSeconds":1}},
+    {"teamId":"red","status":"waiting","matchId":null,"preflight":{"status":"waiting"},"health":{"status":"Following","ageSeconds":2}},
+    {"teamId":"red","status":"playable","matchId":"private-b","assignmentKind":"preflight","preflight":{"status":"waiting","step":"B"}},
+    {"teamId":"red","status":"waiting","matchId":null,"preflight":{"status":"passed"},"health":{"status":"Following","ageSeconds":1}},
+    {"teamId":"red","status":"waiting","matchId":null,"preflight":{"status":"passed"},"health":{"status":"No runner contact","code":"runner_silent","ageSeconds":16}},
+    {"teamId":"red","status":"playable","matchId":"league","assignmentKind":"official","preflight":{"status":"passed"},"lobby":"disconnected"},
+    {"teamId":"red","status":"eliminated","matchId":null,"reason":"Your team has been eliminated."}
+  ],
+  "excluded": [
+    {"teamId":"red","status":"waiting","matchId":null,"preflightRequired":true,"preflight":{"status":"waiting","step":"B"}},
+    {"teamId":"red","status":"waiting","matchId":null,"preflightRequired":true,"preflight":{"status":"failed","step":"B","code":"ready_timeout","action":"Acknowledge setup and send Ready for this new lobby."}},
+    {"teamId":"red","status":"eliminated","matchId":null,"reason":"Excluded from the draw because pre-flight was incomplete."}
+  ],
+  "legacy": [
+    {"teamId":"red","status":"waiting","matchId":null,"results":[]},
+    {"teamId":"red","status":"playable","matchId":"league","results":[]},
+    {"teamId":"red","status":"complete","matchId":null,"results":[]}
+  ]
+}

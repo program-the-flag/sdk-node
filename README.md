@@ -96,7 +96,7 @@ Requires Node 22 or newer.
 
 ### Connect to a reserved team
 
-In **Games → Connect your bot**, copy the launch command for your SDK and shell. Run it in this checkout to start `bot/controller.mjs`. Keep the command private. The runner handles setup, readiness, input pacing and reconnection.
+In **Games → Connect your bot**, choose **SDK CLI**. The browser remembers the last method you selected. Use **All methods** to switch. Keep the default **Bot file** or enter a path such as `bot/attack.mjs`. Export `inputs` from your strategy. Select **Copy launch command** and run it in this checkout. Keep the command private. In the match terminal press **R** to rebuild, **B** to switch files, **W** to watch or **Q** to disconnect. After closing the terminal, get a fresh command from **Games → Your team**.
 
 For a custom low-level client, use the WebSocket URL, assigned team ID and credential from the reservation. Install your callbacks before connecting.
 

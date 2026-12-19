@@ -116,22 +116,62 @@ export interface Game {
     phase: string;
     /** Team slots available to reserve in this lobby. */
     openTeams: ListedTeam[];
+    /** This account's most recent expired automatic reservation, if any. */
+    expiredClaimId?: string;
     /** This account's reservation, including the current claimId, when present. */
     ownTeam?: ListedTeam & {
       /** Reservation identifier needed to resume or leave the slot. Resuming replaces it. */
       claimId: string;
       /** Whether the reserved team's controller is connected. */
       connected: boolean;
+      /** Whether the connected controller has signalled readiness. */
+      ready: boolean;
+      /** Time left to start an automatic CPU match, absent in hosted lobbies. */
+      reservationRemainingMs?: number;
     };
   };
 }
-/** Current entrant's status, playable fixture and results. */
-export interface Participation {
+/** One current observation, including recovery guidance if attention is needed. */
+export interface ControllerObservation {
+  /** Current step or controller condition. */
+  status: string;
+  /** Rehearsal assignment A or B. */
+  step?: string;
+  /** Stable warning or failure code. */
+  code?: string;
+  /** Suggested recovery action. */
+  action?: string;
+  /** Seconds since the latest observation. */
+  ageSeconds?: number;
+  /** Consecutive rejected batches for this connection. */
+  consecutiveRejections?: number;
+}
+/** Private observations for one tournament controller. */
+export interface ControllerSummary {
+  /** Registered team ID. */
+  teamId: string;
+  /** Registered name when returned in tournament detail. */
+  name?: string;
+  /** Historical registration check, independent of live health. */
+  preflight?: ControllerObservation;
+  /** Joined session and acknowledged readiness in the current lobby. */
+  lobby?: "ready" | "connected" | "disconnected";
+  /** Runner contact or gameplay evidence. */
+  health?: ControllerObservation;
+}
+/** Current entrant's status, assignment and results. */
+export interface Participation extends ControllerSummary {
+  /** Private checks have no watch page. Older servers omit this field. */
+  assignmentKind?: "official" | "preflight" | null;
+  /** Whether two private checks are required for the draw. */
+  preflightRequired?: boolean;
+  /** Reason for a terminal status, including exclusion. */
+  reason?: string | null;
   /** Team identifier used in the arena or tournament. */
   teamId: string;
   /** Entrant's progress through waiting, playable, eliminated or complete. */
   status: "waiting" | "playable" | "eliminated" | "complete";
-  /** Arena ID identifying the match, when assigned. */
+  /** Opaque assignment ID. Only official matches can be watched. */
   matchId: string | null;
   /** Winning team ID, or null until a champion is determined. */
   champion: string | null;
@@ -234,6 +274,12 @@ export interface Tournament {
 }
 /** Bracket and live fixture information as visible to the requesting account. */
 export interface TournamentDetail {
+  /** Whether a pass is required before the draw. */
+  preflightRequired?: boolean;
+  /** All active teams for owners, the entrant’s team for players. */
+  controllers?: ControllerSummary[];
+  /** A private explanation for excluded players. */
+  reason?: string;
   /** Bracket and progression data visible to this viewer. */
   tournament: Tournament;
   /** Display title of the tournament. */
@@ -385,6 +431,39 @@ export interface PracticeSetup {
     side: number;
   };
 }
+/** Server response for a blocked draw or start. */
+export interface ReviewDetails {
+  /** Machine-readable conflict type. */
+  code?: string;
+  /** Teams to review before confirming. */
+  blockers?: ControllerBlocker[];
+  /** Confirmation for the exact draw exclusions. */
+  reviewToken?: string;
+  /** Confirmation for the current unready teams. */
+  overrideToken?: string;
+}
+/** A single team requiring organizer attention. */
+export interface ControllerBlocker {
+  /** Registered identifier. */
+  teamId: string;
+  /** Registered team name. */
+  name: string;
+  /** Why the controller is blocking this operation. */
+  reason: string;
+  /** Suggested recovery action. */
+  action: string;
+  /** Zero-based fixture index, for starts. */
+  fixture?: number;
+  /** Current arena identifier, for starts. */
+  matchId?: string;
+}
+/** Explicitly confirm an exclusion after reviewing a blocked draw. */
+export interface DrawConfirmation {
+  /** Exactly the IDs named by the conflict. */
+  excludeTeamIds: string[];
+  /** Token from the same response. */
+  reviewToken: string;
+}
 /** HTTP request rejected by the game service. Inspect status, code and the inherited message. */
 export class ApiError extends Error {
   /** Create a service error with its HTTP status, stable code and diagnostic message. */
@@ -394,6 +473,8 @@ export class ApiError extends Error {
     /** Machine-readable server error code. */
     readonly code: string,
     message: string,
+    /** Review the named blockers before sending a confirmation. */
+    readonly details?: ReviewDetails,
   ) {
     super(message);
   }
@@ -460,7 +541,7 @@ export class PlayerClient {
           continue;
         }
       }
-      throw new ApiError(res.status, problem.code ?? "http_error", problem.message ?? `HTTP ${res.status}`);
+      throw new ApiError(res.status, problem.code ?? "http_error", problem.message ?? `HTTP ${res.status}`, problem);
     }
     for (const value of res.headers.getSetCookie()) {
       const session = /^(__Host-ptf-session=([0-9a-f]{64}|));/.exec(value);
@@ -651,16 +732,16 @@ export class PlayerClient {
     return this.request("POST", `tournaments/${seg(id)}/credential`, { replace });
   }
   /** As organizer, close registration and draw the event groups. Returns updated bracket detail. */
-  lockRegistration(id: string): Promise<TournamentDetail> {
-    return this.request("POST", `tournaments/${seg(id)}/registration/lock`);
+  lockRegistration(id: string, confirmation?: DrawConfirmation): Promise<TournamentDetail> {
+    return this.request("POST", `tournaments/${seg(id)}/registration/lock`, confirmation);
   }
   /** As organizer, provision the next wave's fixture arenas using its zero-based stage and a fixture index from activeWave. Returns updated bracket detail. */
   prepareWave(id: string, stage: number, fixture: number): Promise<TournamentDetail> {
     return this.request("POST", `tournaments/${seg(id)}/wave/prepare`, { stage, fixture });
   }
   /** As organizer, start the prepared wave using its zero-based stage and fixture index. Returns updated bracket detail. */
-  startWave(id: string, stage: number, fixture: number): Promise<TournamentDetail> {
-    return this.request("POST", `tournaments/${seg(id)}/wave/start`, { stage, fixture });
+  startWave(id: string, stage: number, fixture: number, overrideToken?: string): Promise<TournamentDetail> {
+    return this.request("POST", `tournaments/${seg(id)}/wave/start`, { stage, fixture, overrideToken });
   }
   /** As organizer, request a retry for the specified zero-based stage and fixture index. Returns updated bracket detail. */
   retryEventFixture(id: string, stage: number, fixture: number): Promise<TournamentDetail> {
@@ -669,6 +750,10 @@ export class PlayerClient {
   /** Read your entrant's teamId, status, current matchId (when assigned), results and champion. Use it to follow the same team across fixtures. */
   participation(id: string): Promise<Participation> {
     return this.request("GET", `tournaments/${seg(id)}/participation`);
+  }
+  /** Clear your pass and offer a fresh pair of rehearsal assignments during registration. */
+  retryPreflight(id: string): Promise<TournamentDetail> {
+    return this.request("POST", `tournaments/${seg(id)}/preflight/retry`);
   }
   /** Follow your entrant across fixtures until eliminated or complete. Install handlers on each new controller before connection. Returns the final participation state. Use options.signal to cancel, onProgress to observe changes and replace to revoke an existing key. */
   async runTournament(
@@ -692,13 +777,13 @@ export class PlayerClient {
         options.signal?.throwIfAborted();
         let state: Participation;
         try {
-          state = await this.participation(id);
+          state = await this.request("GET", `tournaments/${seg(id)}/participation`, undefined, { "X-PTF-Runner": "1" });
         } catch (error) {
           if (!(error instanceof ApiError && error.status === 503)) throw error;
           await new Promise((resolve) => setTimeout(resolve, 1000));
           continue;
         }
-        const next = JSON.stringify(state);
+        const next = JSON.stringify(state, (key, value) => key === "ageSeconds" ? undefined : value);
         if (progress !== next) {
           options.onProgress?.(state);
           progress = next;
@@ -715,7 +800,7 @@ export class PlayerClient {
             bot = this.controller(grant);
             setup(bot, state);
           } catch (error) {
-            if (!(error instanceof ApiError && error.status === 404)) throw error;
+            if (!(error instanceof ApiError && [404, 503].includes(error.status))) throw error;
           }
         }
         if (bot && !bot.connected) {
@@ -723,7 +808,16 @@ export class PlayerClient {
             await bot.connect();
           } catch (error) {
             // The organizer may have retired this arena between polling and joining.
-            if ((await this.participation(id)).matchId === current) throw error;
+            if ((await this.participation(id)).matchId === current) {
+              // WebSocket errors hide the HTTP status. Probe with the same grant.
+              const grant = tournamentGrant!;
+              const response = await fetch(this.url(grant.controllerWebsocketPath), {
+                method: "HEAD", redirect: "error", signal: AbortSignal.timeout(10000),
+                headers: { "X-PTF-Controller-Credential": grant.credential, "X-PTF-Team-Id": encodeURIComponent(grant.teamId) },
+              });
+              // A transiently busy socket can already be available again by HEAD.
+              if (![204, 409, 410, 503].includes(response.status)) throw error;
+            }
           }
         }
         await new Promise((resolve) => setTimeout(resolve, 1000));

@@ -264,7 +264,8 @@ The runner calls `inputs` only on eligible running snapshots. A pause suspends c
 
 ```text
 Register or resume → follow with the same tournament key → waiting
-  waiting ├─ bye → advance without playing → waiting
+  waiting ├─ mandatory pre-flight → private match A → wait → private match B → waiting
+          ├─ bye → advance without playing → waiting
           ├─ fixture opens → new lobby → setup() → Ready → play
           │   ├─ connection lost → reconnect to current play or lobby
           │   ├─ organizer retries → waiting → replacement fixture → new lobby
@@ -272,6 +273,7 @@ Register or resume → follow with the same tournament key → waiting
           └─ eliminated or event complete → runner exits
 ```
 
+- Start during registration. When pre-flight is required, both private matches need Ready and accepted inputs. They have no watch page, score or replay. A pass allows entry to the draw. Each official lobby still needs its own Ready.
 - The runner reuses the tournament controller URL, team ID and key. It waits and retries on HTTP 409 or 503, and stops on 410. A rejected credential (401) needs attention. A socket closing between fixtures is normal. You do not need a match reservation for each game.
 - Treat each fresh lobby, including a replacement, as a new setup. **Your side can change** even when your team ID stays the same. Re-read territory, flag bases, roster, unit IDs, terrain, tick rate and input limit. The runner updates its pacing. A reconnect directly into play can skip the lobby.
 - In groups, a win earns 3 standings points and a loss earns 0. Qualification depends on group standings. Every stage uses the same [overtime rules](#overtime). The winner of the final is champion.

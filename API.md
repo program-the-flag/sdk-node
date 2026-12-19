@@ -16,11 +16,15 @@ Use `PlayerClient` to sign in and manage games. Use `ProgramTheFlagClient` to re
 - [ClientOptions](#clientoptions)
 - [ConfigureTeamPayload](#configureteampayload)
 - [ConnectOptions](#connectoptions)
+- [ControllerBlocker](#controllerblocker)
 - [ControllerClientOptions](#controllerclientoptions)
 - [ControllerGrant](#controllergrant)
+- [ControllerObservation](#controllerobservation)
+- [ControllerSummary](#controllersummary)
 - [CreatedMatch](#createdmatch)
 - [CreatedPractice](#createdpractice)
 - [Credential](#credential)
+- [DrawConfirmation](#drawconfirmation)
 - [Envelope](#envelope)
 - [Fixture](#fixture)
 - [FlagState](#flagstate)
@@ -42,6 +46,7 @@ Use `PlayerClient` to sign in and manage games. Use `ProgramTheFlagClient` to re
 - [ProtocolError](#protocolerror)
 - [Reservation](#reservation)
 - [ResetReason](#resetreason)
+- [ReviewDetails](#reviewdetails)
 - [runBot](#runbot)
 - [ScoreBreakPayload](#scorebreakpayload)
 - [ServerError](#servererror)
@@ -427,10 +432,10 @@ tournamentCredential(id: string, replace?: boolean): Promise<ControllerGrant>;
 As organizer, close registration and draw the event groups. Returns updated bracket detail.
 
 ```ts
-lockRegistration(id: string): Promise<TournamentDetail>;
+lockRegistration(id: string, confirmation?: DrawConfirmation): Promise<TournamentDetail>;
 ```
 
-[TournamentDetail](#tournamentdetail)
+[DrawConfirmation](#drawconfirmation) · [TournamentDetail](#tournamentdetail)
 
 ### PlayerClient.prepareWave
 
@@ -447,7 +452,7 @@ prepareWave(id: string, stage: number, fixture: number): Promise<TournamentDetai
 As organizer, start the prepared wave using its zero-based stage and fixture index. Returns updated bracket detail.
 
 ```ts
-startWave(id: string, stage: number, fixture: number): Promise<TournamentDetail>;
+startWave(id: string, stage: number, fixture: number, overrideToken?: string): Promise<TournamentDetail>;
 ```
 
 [TournamentDetail](#tournamentdetail)
@@ -471,6 +476,16 @@ participation(id: string): Promise<Participation>;
 ```
 
 [Participation](#participation)
+
+### PlayerClient.retryPreflight
+
+Clear your pass and offer a fresh pair of rehearsal assignments during registration.
+
+```ts
+retryPreflight(id: string): Promise<TournamentDetail>;
+```
+
+[TournamentDetail](#tournamentdetail)
 
 ### PlayerClient.runTournament
 
@@ -919,6 +934,16 @@ Machine-readable server error code.
 readonly code: string;
 ```
 
+### ApiError.details
+
+Review the named blockers before sending a confirmation.
+
+```ts
+readonly details?: ReviewDetails | undefined;
+```
+
+[ReviewDetails](#reviewdetails)
+
 ### ApiError.constructor
 
 Create a service error with its HTTP status, stable code and diagnostic message.
@@ -926,8 +951,11 @@ Create a service error with its HTTP status, stable code and diagnostic message.
 ```ts
 constructor(
 status: number,
-code: string, message: string);
+code: string, message: string,
+details?: ReviewDetails | undefined);
 ```
+
+[ReviewDetails](#reviewdetails)
 
 ## ArenaPaths
 
@@ -1062,6 +1090,30 @@ export interface ConnectOptions {
 | `scoreBreaks` | Request score countdown updates for this connection. |
 | `headers` | Additional headers for this Node WebSocket handshake only. |
 
+## ControllerBlocker
+
+A single team requiring organizer attention.
+
+```ts
+export interface ControllerBlocker {
+    teamId: string;
+    name: string;
+    reason: string;
+    action: string;
+    fixture?: number;
+    matchId?: string;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `teamId` | Registered identifier. |
+| `name` | Registered team name. |
+| `reason` | Why the controller is blocking this operation. |
+| `action` | Suggested recovery action. |
+| `fixture` | Zero-based fixture index, for starts. |
+| `matchId` | Current arena identifier, for starts. |
+
 ## ControllerClientOptions
 
 Connection details issued for an external team on a hosted match.
@@ -1101,6 +1153,54 @@ export interface ControllerGrant {
 | `teamId` | Team identifier used in the arena or tournament. |
 | `credential` | Secret key authorizing control of this team or practice arena. |
 | `controllerWebsocketPath` | Server-relative WebSocket path to open with the issued controller credential. |
+
+## ControllerObservation
+
+One current observation, including recovery guidance if attention is needed.
+
+```ts
+export interface ControllerObservation {
+    status: string;
+    step?: string;
+    code?: string;
+    action?: string;
+    ageSeconds?: number;
+    consecutiveRejections?: number;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | Current step or controller condition. |
+| `step` | Rehearsal assignment A or B. |
+| `code` | Stable warning or failure code. |
+| `action` | Suggested recovery action. |
+| `ageSeconds` | Seconds since the latest observation. |
+| `consecutiveRejections` | Consecutive rejected batches for this connection. |
+
+## ControllerSummary
+
+Private observations for one tournament controller.
+
+```ts
+export interface ControllerSummary {
+    teamId: string;
+    name?: string;
+    preflight?: ControllerObservation;
+    lobby?: "ready" | "connected" | "disconnected";
+    health?: ControllerObservation;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `teamId` | Registered team ID. |
+| `name` | Registered name when returned in tournament detail. |
+| `preflight` | Historical registration check, independent of live health. |
+| `lobby` | Joined session and acknowledged readiness in the current lobby. |
+| `health` | Runner contact or gameplay evidence. |
+
+[ControllerObservation](#controllerobservation)
 
 ## CreatedMatch
 
@@ -1157,6 +1257,22 @@ export interface Credential {
 | --- | --- |
 | `teamId` | Team identifier used in the arena or tournament. |
 | `credential` | Secret key authorizing control of this team or practice arena. |
+
+## DrawConfirmation
+
+Explicitly confirm an exclusion after reviewing a blocked draw.
+
+```ts
+export interface DrawConfirmation {
+    excludeTeamIds: string[];
+    reviewToken: string;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `excludeTeamIds` | Exactly the IDs named by the conflict. |
+| `reviewToken` | Token from the same response. |
 
 ## Envelope
 
@@ -1259,9 +1375,12 @@ export interface Game {
         unitsPerTeam?: number;
         phase: string;
         openTeams: ListedTeam[];
+        expiredClaimId?: string;
         ownTeam?: ListedTeam & {
             claimId: string;
             connected: boolean;
+            ready: boolean;
+            reservationRemainingMs?: number;
         };
     };
 }
@@ -1282,9 +1401,12 @@ export interface Game {
 | `playerJoining.unitsPerTeam` | Number of units on each side in an automatic lobby. |
 | `playerJoining.phase` | Current simulation phase (lobby, running or paused). |
 | `playerJoining.openTeams` | Team slots available to reserve in this lobby. |
+| `playerJoining.expiredClaimId` | This account's most recent expired automatic reservation, if any. |
 | `playerJoining.ownTeam` | This account's reservation, including the current claimId, when present. |
 | `playerJoining.ownTeam.claimId` | Reservation identifier needed to resume or leave the slot. Resuming replaces it. |
 | `playerJoining.ownTeam.connected` | Whether the reserved team's controller is connected. |
+| `playerJoining.ownTeam.ready` | Whether the connected controller has signalled readiness. |
+| `playerJoining.ownTeam.reservationRemainingMs` | Time left to start an automatic CPU match, absent in hosted lobbies. |
 
 [ListedTeam](#listedteam)
 
@@ -1628,10 +1750,13 @@ export interface OwnedArena extends ArenaPaths {
 
 ## Participation
 
-Current entrant's status, playable fixture and results.
+Current entrant's status, assignment and results.
 
 ```ts
-export interface Participation {
+export interface Participation extends ControllerSummary {
+    assignmentKind?: "official" | "preflight" | null;
+    preflightRequired?: boolean;
+    reason?: string | null;
     teamId: string;
     status: "waiting" | "playable" | "eliminated" | "complete";
     matchId: string | null;
@@ -1643,14 +1768,17 @@ export interface Participation {
 
 | Field | Meaning |
 | --- | --- |
+| `assignmentKind` | Private checks have no watch page. Older servers omit this field. |
+| `preflightRequired` | Whether two private checks are required for the draw. |
+| `reason` | Reason for a terminal status, including exclusion. |
 | `teamId` | Team identifier used in the arena or tournament. |
 | `status` | Entrant's progress through waiting, playable, eliminated or complete. |
-| `matchId` | Arena ID identifying the match, when assigned. |
+| `matchId` | Opaque assignment ID. Only official matches can be watched. |
 | `champion` | Winning team ID, or null until a champion is determined. |
 | `positions` | Inclusive possible places, equal when settled. Null outside a full placement draw. |
 | `results` | Fixture results returned for this entrant. |
 
-[Fixture](#fixture)
+[ControllerSummary](#controllersummary) · [Fixture](#fixture)
 
 ## PongPayload
 
@@ -1825,6 +1953,28 @@ A new match or fixture ("match"), or a field reset within the same match ("round
 ```ts
 export type ResetReason = "match" | "round";
 ```
+
+## ReviewDetails
+
+Server response for a blocked draw or start.
+
+```ts
+export interface ReviewDetails {
+    code?: string;
+    blockers?: ControllerBlocker[];
+    reviewToken?: string;
+    overrideToken?: string;
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `code` | Machine-readable conflict type. |
+| `blockers` | Teams to review before confirming. |
+| `reviewToken` | Confirmation for the exact draw exclusions. |
+| `overrideToken` | Confirmation for the current unready teams. |
+
+[ControllerBlocker](#controllerblocker)
 
 ## runBot
 
@@ -2036,6 +2186,9 @@ Bracket and live fixture information as visible to the requesting account.
 
 ```ts
 export interface TournamentDetail {
+    preflightRequired?: boolean;
+    controllers?: ControllerSummary[];
+    reason?: string;
     tournament: Tournament;
     title: string;
     isOwner: boolean;
@@ -2073,6 +2226,9 @@ export interface TournamentDetail {
 
 | Field | Meaning |
 | --- | --- |
+| `preflightRequired` | Whether a pass is required before the draw. |
+| `controllers` | All active teams for owners, the entrant’s team for players. |
+| `reason` | A private explanation for excluded players. |
 | `tournament` | Bracket and progression data visible to this viewer. |
 | `title` | Display title of the tournament. |
 | `isOwner` | Whether the current account owns the tournament. |
@@ -2102,7 +2258,7 @@ export interface TournamentDetail {
 | `liveFixtures.clock.endsAtUnixSeconds` | Scheduled end of the current period as Unix seconds. |
 | `liveFixtures.clock.overtime` | Whether this fixture has entered overtime. |
 
-[Tournament](#tournament) · [TournamentTeam](#tournamentteam) · [MatchPhase](#matchphase) · [StateSnapshot](#statesnapshot)
+[ControllerSummary](#controllersummary) · [Tournament](#tournament) · [TournamentTeam](#tournamentteam) · [MatchPhase](#matchphase) · [StateSnapshot](#statesnapshot)
 
 ## TournamentSetup
 

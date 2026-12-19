@@ -108,6 +108,14 @@ Each accepted batch clears prior controls for omitted units. In hosted matches
 and tournaments, the SDK can omit verified neutral rows, so an all-neutral
 decision can reach the server as `inputs: []`. Practice keeps explicit rows.
 
+### Hosted tournament checks
+
+For events advertising `preflightRequired`, follow the same URL with the same key through A, a short wait, B and official play. Each `assignmentKind: "preflight"` has a private `matchId`. Reset match state before setup in B and again for the first official lobby. Re-read unit IDs, side, roster and input limits. Wait for setup acknowledgement and send Ready each time.
+
+Send a valid batch within three seconds of running frames. Neutral controls count. Returning an empty strategy result can skip transmission entirely. Keep following after a finish, including a late `match_finished`. Retry HTTP 409 and 503 with backoff. Stop on 410. If B never opens, check that your runner followed the transition. A corrected process can restart with the same key.
+
+The signed-in CLI reads progress from participation independently of status output. Authenticated tournament probes signal contact while waiting. During play only accepted inputs count. Silence for three playable seconds or three consecutive rejections warns the player and organizer. A warning clears when inputs succeed.
+
 ## Runner status
 
 With `runner_status = true` in the manifest, a runner reports status by
